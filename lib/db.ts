@@ -259,6 +259,8 @@ export function mapProduto(p: any): Record<string, any> {
     varejo_final:    p.varejo_final   != null ? Number(p.varejo_final)   : null,
     status_preco:    p.status_preco   || "",
     status_compras:  p.status_compras || "",
+    etiqueta_impressa_em:       p.etiqueta_impressa_em || null,
+    etiqueta_impressa_conteudo: p.etiqueta_impressa_conteudo || null,
     qtd_compra1:     p.qtd_compra1    != null ? Number(p.qtd_compra1)  : null,
     pedido1:         p.pedido1        || "",
     data_entrega1:   p.data_entrega1  || "",
@@ -396,6 +398,25 @@ async function clonarFichas(srcRef: string, newRef: string): Promise<string | nu
   }
   return null;
 }
+// Etiqueta Line: marca as refs como impressas, guardando o conteúdo impresso de
+// cada uma (pra saber depois se a etiqueta ficou desatualizada).
+export async function marcarEtiquetasImpressas(itens: { id: number; conteudo: string }[], quando: string): Promise<string | null> {
+  for (const it of itens) {
+    const { error } = await sb().from("produtos").update({ etiqueta_impressa_em: quando, etiqueta_impressa_conteudo: it.conteudo }).eq("id", it.id);
+    if (error) {
+      console.error("marcarEtiquetasImpressas:", error);
+      if (/etiqueta_impressa/.test(error.message || "")) return "Falta rodar a migration 046 (supabase/046_etiqueta_line_impressao.sql) no Supabase.";
+      return error.message || "Erro ao marcar como impressa";
+    }
+  }
+  return null;
+}
+export async function desmarcarEtiquetasImpressas(ids: number[]): Promise<string | null> {
+  const { error } = await sb().from("produtos").update({ etiqueta_impressa_em: null, etiqueta_impressa_conteudo: null }).in("id", ids);
+  if (error) { console.error("desmarcarEtiquetasImpressas:", error); return error.message || "Erro"; }
+  return null;
+}
+
 export async function bulkUpdateStatus(ids: number[], status: string): Promise<string | null> {
   const { error } = await sb().from("produtos").update({ status }).in("id", ids);
   if (error) { console.error("bulkUpdateStatus:", error); return error.message || "Erro ao atualizar status"; }

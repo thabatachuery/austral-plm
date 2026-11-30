@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { fetchTecidos } from "@/lib/db";
+import { fetchTecidos, marcarEtiquetasImpressas, desmarcarEtiquetasImpressas } from "@/lib/db";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { useToast } from "@/components/ui/Toast";
 import { fmtBRL } from "@/lib/utils";
 
-interface Props { rows: any[]; variantes: Record<string, string[]> }
+interface Props { rows: any[]; setRows?: (fn: any) => void; variantes: Record<string, string[]> }
 
 /* ── Helpers ── */
 const isMostOrProd = (s: string) => {
@@ -30,8 +32,30 @@ function getPrices(item: any) {
     ? (item.status?.toUpperCase().includes("MOSTRUÁRIO") || item.status?.toUpperCase().includes("MOSTRUARIO")
         ? "MOSTRUÁRIO" : "PRODUÇÃO")
     : "DESENVOLVIMENTO";
-  return { custo, varejo, mkp, statusLabel, final };
+  // Os 8 campos da aba Preços, com as mesmas contas de lá.
+  const n = (v: any) => v != null && v !== "" && !isNaN(Number(v)) ? Number(v) : null;
+  const ci = n(item.custo_inicial), mi = n(item.markup_inicial), pt = n(item.preco_target);
+  const cf = n(item.custo_final), vf = n(item.varejo_final);
+  const precos = {
+    custoIni: ci, mkpIni: mi, varejoIni: ci != null && mi != null ? ci * mi : null,
+    target: pt, mkpTarget: pt != null && ci != null && ci > 0 ? pt / ci : null,
+    custoFin: cf, mkpFin: vf != null && cf != null && cf > 0 ? vf / cf : null, varejoFin: vf,
+  };
+  return { custo, varejo, mkp, statusLabel, final, precos };
 }
+
+// O que vai impresso na etiqueta. Se mudar depois de impressa (entrou o custo
+// final, trocou o tecido…), a etiqueta fica "alterada desde a impressão".
+function conteudoEtiqueta(item: any, cores: string[]): string {
+  const { statusLabel, precos } = getPrices(item);
+  return JSON.stringify([item.ref, item.desc, item.colecao, statusLabel, item.fornecedor, item.tecido, item.composicao, item.forn_tecido, cores, precos]);
+}
+type SituacaoImpressao = "pendente" | "impressa" | "alterada";
+function situacaoImpressao(item: any, cores: string[]): SituacaoImpressao {
+  if (!item.etiqueta_impressa_em) return "pendente";
+  return item.etiqueta_impressa_conteudo === conteudoEtiqueta(item, cores) ? "impressa" : "alterada";
+}
+const fmtDataCurta = (iso: string) => { const d = new Date(iso); return isNaN(d.getTime()) ? "" : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }); };
 
 /* ── Filter fields ── */
 const FILTER_FIELDS = [
@@ -119,12 +143,7 @@ function MultiSelect({ label, options, selected, onChange }: {
 
 /* ── Label ── */
 function Etiqueta({ item, cores }: { item: any; cores: string[] }) {
-  const { custo, varejo, mkp, statusLabel, final } = getPrices(item);
-  const [precoAlvo, setPrecoAlvo] = useState<string>(
-    item.preco_target != null && item.preco_target > 0
-      ? item.preco_target.toFixed(2).replace(".", ",")
-      : ""
-  );
+  const { statusLabel, final, precos } = getPrices(item);
 
   const statusColor =
     statusLabel === "DESENVOLVIMENTO" ? { bg: "#EEF3FF", text: "#3B5FC0", dot: "#4464AF" } :
@@ -183,33 +202,32 @@ function Etiqueta({ item, cores }: { item: any; cores: string[] }) {
         )}
       </div>
 
-      {/* ══ PRICE STRIP ══ */}
+      {/* ══ PRICE STRIP — os 8 campos da aba Preços ══ */}
       <div className="etq-prices">
-        <div className="etq-price-col">
-          <span className="etq-price-lbl">Custo</span>
-          <span className="etq-price-val">{fmtBrl(custo)}</span>
+        <div className={`etq-pgrp${!final ? " etq-pgrp-atual" : ""}`}>
+          <span className="etq-pgrp-lbl">Inicial</span>
+          <div className="etq-pgrp-cols">
+            <div className="etq-price-col"><span className="etq-price-lbl">Custo</span><span className="etq-price-val">{fmtBrl(precos.custoIni)}</span></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">Markup</span><span className="etq-price-val">{fmtMkp(precos.mkpIni)}</span></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">$ Varejo</span><span className="etq-price-val">{fmtBrl(precos.varejoIni)}</span></div>
+          </div>
         </div>
         <div className="etq-price-sep" />
-        <div className="etq-price-col">
-          <span className="etq-price-lbl">Markup</span>
-          <span className="etq-price-val">{fmtMkp(mkp)}</span>
+        <div className="etq-pgrp">
+          <span className="etq-pgrp-lbl">Target</span>
+          <div className="etq-pgrp-cols">
+            <div className="etq-price-col"><span className="etq-price-lbl">$ Target</span><span className="etq-price-val">{fmtBrl(precos.target)}</span></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">Markup</span><span className="etq-price-val">{fmtMkp(precos.mkpTarget)}</span></div>
+          </div>
         </div>
         <div className="etq-price-sep" />
-        <div className="etq-price-col etq-price-col-main">
-          <span className="etq-price-lbl">{final ? "$ Varejo Final" : "$ Varejo Inicial"}</span>
-          <span className="etq-price-val etq-price-main-val">{fmtBrl(varejo)}</span>
-        </div>
-        <div className="etq-price-sep" />
-        <div className="etq-price-col etq-price-col-alvo">
-          <span className="etq-price-lbl">$ Preço Alvo</span>
-          <input
-            className="etq-preco-alvo-input"
-            type="text"
-            placeholder=""
-            value={precoAlvo}
-            onChange={e => setPrecoAlvo(e.target.value)}
-            onClick={e => e.stopPropagation()}
-          />
+        <div className={`etq-pgrp${final ? " etq-pgrp-atual" : ""}`}>
+          <span className="etq-pgrp-lbl">Final</span>
+          <div className="etq-pgrp-cols">
+            <div className="etq-price-col"><span className="etq-price-lbl">Custo</span><span className="etq-price-val">{fmtBrl(precos.custoFin)}</span></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">Markup</span><span className="etq-price-val">{fmtMkp(precos.mkpFin)}</span></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">$ Varejo</span><span className="etq-price-val">{fmtBrl(precos.varejoFin)}</span></div>
+          </div>
         </div>
       </div>
 
@@ -306,6 +324,15 @@ const STYLES = `
     text-align: center; outline: none; padding: 1px 2px;
   }
   .etq-preco-alvo-input::placeholder { color: #bbb; font-weight: 400; font-size: 11px; }
+  .etq-pgrp { flex: 3; display: flex; flex-direction: column; padding: 3px 2px 4px; min-width: 0; }
+  .etq-pgrp:nth-child(3) { flex: 2; }
+  .etq-pgrp-atual { background: #13131f0a; }
+  .etq-pgrp-lbl { font-size: 7px; font-weight: 800; color: #13131f; text-transform: uppercase; letter-spacing: 0.08em; text-align: center; margin-bottom: 1px; }
+  .etq-pgrp-cols { display: flex; }
+  .etq-pgrp .etq-price-col { padding: 1px 1px; min-width: 0; }
+  .etq-pgrp .etq-price-lbl { font-size: 6px; margin-bottom: 0; }
+  .etq-pgrp .etq-price-val { font-size: 8.5px; white-space: nowrap; }
+  .etq-pgrp-atual .etq-price-val { font-size: 9.5px; color: #13131f; }
 
   .etq-checks {
     display: flex; align-items: center;
@@ -389,6 +416,15 @@ const STYLES = `
   .etq-price-val { font-size: 5.5pt; font-weight: 700; color: #222; }
   .etq-price-main-val { font-size: 7.5pt; color: #13131f; }
   .etq-price-sep { width: 0.3pt; background: #e0e0e8; margin: 1mm 0; }
+  .etq-pgrp { flex: 3; display: flex; flex-direction: column; padding: 0.5mm 0.3mm 0.7mm; min-width: 0; }
+  .etq-pgrp:nth-child(3) { flex: 2; }
+  .etq-pgrp-atual { background: rgba(19,19,31,0.05); }
+  .etq-pgrp-lbl { font-size: 4pt; font-weight: 800; color: #13131f; text-transform: uppercase; letter-spacing: 0.08em; text-align: center; }
+  .etq-pgrp-cols { display: flex; }
+  .etq-pgrp .etq-price-col { padding: 0.2mm 0.2mm; min-width: 0; }
+  .etq-pgrp .etq-price-lbl { font-size: 3.5pt; }
+  .etq-pgrp .etq-price-val { font-size: 5pt; white-space: nowrap; }
+  .etq-pgrp-atual .etq-price-val { font-size: 5.5pt; color: #13131f; }
   .etq-preco-alvo-input {
     width: 90%; font-size: 7.5pt; font-weight: 700; color: #13131f;
     border: none; border-bottom: 0.5pt solid #4464AF; background: transparent;
@@ -427,7 +463,12 @@ const STYLES = `
 `;
 
 /* ── Main view ── */
-export default function EtiquetasLineView({ rows, variantes }: Props) {
+export default function EtiquetasLineView({ rows, setRows, variantes }: Props) {
+  const { confirm, Dialog: ConfirmDialog } = useConfirm();
+  const { success, error: showError, Container: ToastContainer } = useToast();
+  // Impressão: todas / só as que faltam imprimir (nunca impressas ou alteradas
+  // desde a impressão) / só as já impressas e em dia.
+  const [filtroImpressao, setFiltroImpressao] = useState<"todas" | "pendentes" | "impressas">("todas");
   const [filters, setFilters]         = useState<Record<string, string[]>>({});
   const [selected, setSelected]       = useState<Set<string>>(new Set());
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -456,13 +497,27 @@ setTecidoCompMap(map);
     return map;
   }, [rows]);
 
-  const filtered = useMemo(() => rows.filter(i => {
+  // Item como sai na etiqueta (composição do cadastro de tecidos).
+  const comoImpresso = (item: any) => ({ ...item, composicao: tecidoCompMap[item.tecido] || item.composicao || "" });
+  const situacao = (item: any) => situacaoImpressao(comoImpresso(item), variantes[item.ref] || []);
+
+  const filteredBase = useMemo(() => rows.filter(i => {
     for (const [key, vals] of Object.entries(filters)) {
       if (vals.length === 0) continue;
       if (!vals.includes(i[key] || "")) return false;
     }
     return true;
   }), [rows, filters]);
+  const contagem = useMemo(() => {
+    const c = { pendente: 0, impressa: 0, alterada: 0 };
+    filteredBase.forEach(i => { c[situacao(i)]++; });
+    return c;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredBase, tecidoCompMap, variantes]);
+  const filtered = useMemo(() => filtroImpressao === "todas" ? filteredBase
+    : filteredBase.filter(i => (situacao(i) === "impressa") === (filtroImpressao === "impressas")),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [filteredBase, filtroImpressao, tecidoCompMap, variantes]);
 
   const activeCount = Object.values(filters).filter(v => v.length > 0).length;
   const prevFilteredRefs = useRef<Set<string>>(new Set());
@@ -488,6 +543,39 @@ setTecidoCompMap(map);
   const toggleAll  = () => setSelected(prev => prev.size === filtered.length ? new Set() : new Set(filtered.map(r => r.ref)));
   const toGenerate = filtered.filter(r => selected.has(r.ref));
   const totalLabels = toGenerate.reduce((acc, r) => acc + getQty(r.ref), 0);
+
+  const marcarImpressas = async (itens: any[]) => {
+    if (!itens.length) return;
+    const quando = new Date().toISOString();
+    const lista = itens.map(i => ({ id: i.id, conteudo: conteudoEtiqueta(comoImpresso(i), variantes[i.ref] || []) }));
+    const err = await marcarEtiquetasImpressas(lista, quando);
+    if (err) { showError(err); return; }
+    const porId = new Map(lista.map(l => [l.id, l.conteudo]));
+    setRows?.((p: any[]) => p.map(r => porId.has(r.id) ? { ...r, etiqueta_impressa_em: quando, etiqueta_impressa_conteudo: porId.get(r.id) } : r));
+    success(itens.length === 1 ? "1 etiqueta marcada como impressa" : `${itens.length} etiquetas marcadas como impressas`);
+  };
+  const voltarPendentes = async (itens: any[]) => {
+    if (!itens.length) return;
+    const err = await desmarcarEtiquetasImpressas(itens.map(i => i.id));
+    if (err) { showError(err); return; }
+    const ids = new Set(itens.map(i => i.id));
+    setRows?.((p: any[]) => p.map(r => ids.has(r.id) ? { ...r, etiqueta_impressa_em: null, etiqueta_impressa_conteudo: null } : r));
+    success(itens.length === 1 ? "1 etiqueta voltou para pendente" : `${itens.length} etiquetas voltaram para pendente`);
+  };
+
+  // Depois do diálogo de impressão, pergunta se saiu mesmo — o navegador não
+  // diz se a pessoa imprimiu ou cancelou.
+  const imprimir = async () => {
+    const lote = [...toGenerate];
+    window.print();
+    const ok = await confirm({
+      title: "As etiquetas foram impressas?",
+      message: `Marcar ${lote.length} referência${lote.length !== 1 ? "s" : ""} como impressa${lote.length !== 1 ? "s" : ""}. Elas saem dos pendentes até alguma informação da etiqueta mudar.`,
+      confirmLabel: "Sim, marcar como impressas",
+      cancelLabel: "Não imprimi",
+    });
+    if (ok) await marcarImpressas(lote);
+  };
 
   return (
     <>
@@ -533,8 +621,26 @@ setTecidoCompMap(map);
             {selected.size} selecionada{selected.size !== 1 ? "s" : ""} de {filtered.length}
           </span>
 
-          <div style={{ marginLeft: "auto" }}>
-            <button className="apple-btn-primary" onClick={() => window.print()} disabled={toGenerate.length === 0}
+          <div style={{ width: 1, height: 24, background: "var(--separator)" }} />
+
+          <div style={{ display: "flex", gap: 4 }} role="group" aria-label="Filtrar por impressão">
+            {([["todas", `Todas ${filteredBase.length}`], ["pendentes", `Pendentes ${contagem.pendente + contagem.alterada}`], ["impressas", `Impressas ${contagem.impressa}`]] as const).map(([k, rot]) => (
+              <button key={k} onClick={() => setFiltroImpressao(k)} aria-pressed={filtroImpressao === k} style={{
+                fontSize: 12, padding: "5px 10px", borderRadius: 999, border: "1px solid", cursor: "pointer",
+                background: filtroImpressao === k ? "var(--plm-neon)" : "var(--bg-secondary)",
+                borderColor: filtroImpressao === k ? "var(--plm-neon-borda)" : "var(--separator)",
+                color: filtroImpressao === k ? "var(--plm-tinta)" : "var(--label-secondary)", fontWeight: filtroImpressao === k ? 600 : 400,
+              }}>{rot}</button>
+            ))}
+          </div>
+          {contagem.alterada > 0 && filtroImpressao !== "impressas" && (
+            <span style={{ fontSize: 11, color: "#8A6800" }} title="Já impressas, mas alguma informação da etiqueta mudou depois (preço, tecido, cores…)">{contagem.alterada} alterada{contagem.alterada !== 1 ? "s" : ""} desde a impressão</span>
+          )}
+
+          <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button className="apple-btn-secondary" onClick={() => marcarImpressas(toGenerate)} disabled={toGenerate.length === 0} style={{ fontSize: 12, padding: "5px 10px" }} title="Marca as selecionadas como impressas sem abrir a impressão">Marcar impressas</button>
+            <button className="apple-btn-secondary" onClick={() => voltarPendentes(toGenerate.filter(i => i.etiqueta_impressa_em))} disabled={!toGenerate.some(i => i.etiqueta_impressa_em)} style={{ fontSize: 12, padding: "5px 10px" }}>Voltar p/ pendente</button>
+            <button className="apple-btn-primary" onClick={imprimir} disabled={toGenerate.length === 0}
               style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, padding: "7px 16px" }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                 <polyline points="6 9 6 2 18 2 18 9"/>
@@ -610,7 +716,13 @@ setTecidoCompMap(map);
                       }}>+</button>
                     </div>
                   )}
-                  <Etiqueta item={{ ...item, composicao: tecidoCompMap[item.tecido] || item.composicao || "" }} cores={variantes[item.ref] || []} />
+                  {(() => {
+                    const st = situacao(item);
+                    const cor = st === "impressa" ? { bg: "#E2F2E9", fg: "#0E6A40" } : st === "alterada" ? { bg: "#FDF3D0", fg: "#7A5A00" } : { bg: "#F3EFEA", fg: "#6B655E" };
+                    const rot = st === "impressa" ? `Impressa ${fmtDataCurta(item.etiqueta_impressa_em)}` : st === "alterada" ? `Alterada · impressa ${fmtDataCurta(item.etiqueta_impressa_em)}` : "Pendente";
+                    return <div style={{ position: "absolute", top: -9, left: 10, zIndex: 3, fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: cor.bg, color: cor.fg, boxShadow: "0 1px 3px rgba(0,0,0,0.12)" }}>{rot}</div>;
+                  })()}
+                  <Etiqueta item={comoImpresso(item)} cores={variantes[item.ref] || []} />
                 </div>
               );
             })}
@@ -645,6 +757,8 @@ setTecidoCompMap(map);
         </div>,
         document.body
       )}
+      <ConfirmDialog />
+      <ToastContainer />
     </>
   );
 }

@@ -404,7 +404,7 @@ export default function Home() {
           {!loading && tab === "compras_explosao" && <ExplosaoView comprasRows={comprasRows} variantes={variantes} temporadasPorRef={temporadasPorRef} />}
           {!loading && tab === "compras_entregas" && <MapaEntregasView />}
           {!loading && tab === "dev_mapa" && <MapaColecaoView rows={rows} />}
-          {!loading && tab === "dev_etiquetas" && <EtiquetasLineView rows={rows} variantes={variantes} />}
+          {!loading && tab === "dev_etiquetas" && <EtiquetasLineView rows={rows} setRows={setRows} variantes={variantes} />}
         </div>
       </main>
 
