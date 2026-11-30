@@ -16,9 +16,13 @@ const isMostOrProd = (s: string) => {
   return u.includes("MOSTRUÁRIO") || u.includes("MOSTRUARIO") ||
          u.includes("PRODUÇÃO")   || u.includes("PRODUCAO")   || u.includes("REPILOTANDO");
 };
-const fmtBrl = (v: number | null | undefined) => v != null && v > 0 ? fmtBRL(v) : "—";
+const fmtBrl = (v: number | null | undefined) => v != null && v > 0 ? fmtBRL(v) : "";
 const fmtMkp = (v: number | null | undefined) =>
-  v != null && v > 0 ? `${v.toFixed(2)}x` : "—";
+  v != null && v > 0 ? `${v.toFixed(2)}x` : "";
+// Valor de custo na etiqueta; vazio vira uma linha em branco para preencher
+// à mão depois de impressa (em vez de um "—").
+const PrecoVal = ({ txt }: { txt: string }) =>
+  txt ? <span className="etq-price-val">{txt}</span> : <span className="etq-price-val etq-price-vazio" />;
 
 function getPrices(item: any) {
   const final = isMostOrProd(item.status);
@@ -210,26 +214,26 @@ function Etiqueta({ item, cores }: { item: any; cores: string[] }) {
         <div className={`etq-pgrp${!final ? " etq-pgrp-atual" : ""}`}>
           <span className="etq-pgrp-lbl">Inicial</span>
           <div className="etq-pgrp-cols">
-            <div className="etq-price-col"><span className="etq-price-lbl">Custo</span><span className="etq-price-val">{fmtBrl(precos.custoIni)}</span></div>
-            <div className="etq-price-col"><span className="etq-price-lbl">Markup</span><span className="etq-price-val">{fmtMkp(precos.mkpIni)}</span></div>
-            <div className="etq-price-col"><span className="etq-price-lbl">$ Varejo</span><span className="etq-price-val">{fmtBrl(precos.varejoIni)}</span></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">Custo</span><PrecoVal txt={fmtBrl(precos.custoIni)} /></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">Markup</span><PrecoVal txt={fmtMkp(precos.mkpIni)} /></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">$ Varejo</span><PrecoVal txt={fmtBrl(precos.varejoIni)} /></div>
           </div>
         </div>
         <div className="etq-price-sep" />
         <div className="etq-pgrp">
           <span className="etq-pgrp-lbl">Target</span>
           <div className="etq-pgrp-cols">
-            <div className="etq-price-col"><span className="etq-price-lbl">$ Target</span><span className="etq-price-val">{fmtBrl(precos.target)}</span></div>
-            <div className="etq-price-col"><span className="etq-price-lbl">Markup</span><span className="etq-price-val">{fmtMkp(precos.mkpTarget)}</span></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">$ Target</span><PrecoVal txt={fmtBrl(precos.target)} /></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">Markup</span><PrecoVal txt={fmtMkp(precos.mkpTarget)} /></div>
           </div>
         </div>
         <div className="etq-price-sep" />
         <div className={`etq-pgrp${final ? " etq-pgrp-atual" : ""}`}>
           <span className="etq-pgrp-lbl">Final</span>
           <div className="etq-pgrp-cols">
-            <div className="etq-price-col"><span className="etq-price-lbl">Custo</span><span className="etq-price-val">{fmtBrl(precos.custoFin)}</span></div>
-            <div className="etq-price-col"><span className="etq-price-lbl">Markup</span><span className="etq-price-val">{fmtMkp(precos.mkpFin)}</span></div>
-            <div className="etq-price-col"><span className="etq-price-lbl">$ Varejo</span><span className="etq-price-val">{fmtBrl(precos.varejoFin)}</span></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">Custo</span><PrecoVal txt={fmtBrl(precos.custoFin)} /></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">Markup</span><PrecoVal txt={fmtMkp(precos.mkpFin)} /></div>
+            <div className="etq-price-col"><span className="etq-price-lbl">$ Varejo</span><PrecoVal txt={fmtBrl(precos.varejoFin)} /></div>
           </div>
         </div>
       </div>
@@ -336,6 +340,7 @@ const STYLES = `
   .etq-pgrp .etq-price-lbl { font-size: 6px; margin-bottom: 0; }
   .etq-pgrp .etq-price-val { font-size: 8.5px; white-space: nowrap; }
   .etq-pgrp-atual .etq-price-val { font-size: 9.5px; color: #13131f; }
+  .etq-price-vazio { display: block; width: 85%; height: 14px; margin: 0 auto; border-bottom: 1px solid #999; }
 
   .etq-checks {
     display: flex; align-items: center;
@@ -428,6 +433,7 @@ const STYLES = `
   .etq-pgrp .etq-price-lbl { font-size: 3.5pt; }
   .etq-pgrp .etq-price-val { font-size: 5pt; white-space: nowrap; }
   .etq-pgrp-atual .etq-price-val { font-size: 5.5pt; color: #13131f; }
+  .etq-price-vazio { display: block; width: 88%; height: 3mm; margin: 0 auto; border-bottom: 0.4pt solid #888; }
   .etq-preco-alvo-input {
     width: 90%; font-size: 7.5pt; font-weight: 700; color: #13131f;
     border: none; border-bottom: 0.5pt solid #4464AF; background: transparent;
