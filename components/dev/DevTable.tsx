@@ -298,7 +298,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     }
     if (!novos.size) return r;
     return [...rows.filter((x: any) => novos.has(x.id)), ...r];
-  }, [rows, fl, q, sort, colecoesAtivas, novos]);
+  }, [rows, fl, q, sort, colecoesAtivas, novos, temporadasPorRef]);
 
   // Edições seguidas na mesma linha são uma coisa só na cabeça de quem faz —
   // ajustar preço, depois fornecedor, depois data é UMA mexida no SKU. Dentro

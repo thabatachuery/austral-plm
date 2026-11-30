@@ -408,7 +408,7 @@ export default function Home() {
         </div>
       </main>
 
-      {fichaRow && <FichaModal row={fichaRow} onClose={() => setFichaRow(null)} onSave={handleFichaSave} temTemporadas={!!temporadasPorRef[fichaRow.ref]?.length} somenteLeitura={tab === "compras_dev"} />}
+      {fichaRow && <FichaModal row={fichaRow} onClose={() => { setFichaRow(null); fetchTemporadasPorRef().then(setTemporadasPorRef).catch(() => {}); }} onSave={handleFichaSave} temTemporadas={!!temporadasPorRef[fichaRow.ref]?.length} somenteLeitura={tab === "compras_dev"} />}
       {laudoRow && <LaudoPPPedidosModal row={laudoRow} onClose={() => setLaudoRow(null)} />}
       {showUsers && <UsersModal onClose={() => setShowUsers(false)} />}
       {POPUP_ALTERACOES_ATIVO && grupoAtual && <AlertaFichaModal grupo={grupoAtual} avisosPendentes={gruposAlerta.length} alteracoesPendentes={alertaFila.length} onCiente={handleAlertaCiente} onCienteTodos={handleAlertaCienteTodos} />}
