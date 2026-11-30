@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchMapaColecao } from "@/lib/db";
+import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
 import { exportMapaColecaoPDF } from "@/lib/export-pdf-mapa";
 import TecidoSwatch from "@/components/ui/TecidoSwatch";
 import { ImgCandidatas } from "@/components/ui/ImgCandidatas";
@@ -164,9 +165,9 @@ function MultiSelect({
   );
 }
 
-interface Props { rows: any[] }
+interface Props { rows: any[]; temporadasPorRef?: TemporadasPorRef }
 
-export default function MapaColecaoView({ rows: _rows }: Props) {
+export default function MapaColecaoView({ rows: _rows, temporadasPorRef = {} }: Props) {
   const [items, setItems]         = useState<any[]>([]);
   const [loading, setLoading]     = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -200,8 +201,9 @@ export default function MapaColecaoView({ rows: _rows }: Props) {
         items.map(i => i[f.key] || "").filter(Boolean)
       )).sort();
     }
+    map.colecao = colecoesComTemporadas(items, temporadasPorRef);
     return map;
-  }, [items]);
+  }, [items, temporadasPorRef]);
 
   const activeCount = useMemo(() =>
     Object.values(filters).filter(v => v.length > 0).length,
@@ -218,7 +220,7 @@ export default function MapaColecaoView({ rows: _rows }: Props) {
         if (vals.length === 0) continue;
         if (key === "colecao") {
           // Clássicos aparecem quando têm ficha em alguma das coleções selecionadas
-          const hasClassicMatch = vals.some((v: string) => i.fichas_por_colecao?.[v]);
+          const hasClassicMatch = vals.some((v: string) => i.fichas_por_colecao?.[v] || naColecao(i, v, temporadasPorRef));
           if (!vals.includes(i.colecao || "") && !hasClassicMatch) return false;
         } else {
           if (!vals.includes(i[key] || "")) return false;
@@ -226,7 +228,7 @@ export default function MapaColecaoView({ rows: _rows }: Props) {
       }
       return true;
     });
-  }, [items, filters, search]);
+  }, [items, filters, search, temporadasPorRef]);
 
   /* Retorna as cores corretas para o item considerando o filtro de coleção ativo */
   const coresDoItem = (item: any): string[] => {

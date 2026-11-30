@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchMapaEntregas } from "@/lib/db";
+import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
 import { exportMapaEntregasPDF } from "@/lib/export-pdf-entregas";
 import { STATUS_PRE_PRODUCAO_COLORS } from "@/lib/constants";
 import TecidoSwatch from "@/components/ui/TecidoSwatch";
@@ -284,7 +285,7 @@ function EntregaCard({ item, imageMode, onClick }: { item: any; imageMode: "dese
 }
 
 /* ── Main ── */
-export default function MapaEntregasView() {
+export default function MapaEntregasView({ temporadasPorRef = {} }: { temporadasPorRef?: TemporadasPorRef }) {
   const [items, setItems]           = useState<any[]>([]);
   const [loading, setLoading]       = useState(true);
   const [filters, setFilters]       = useState<Record<string, string[]>>({});
@@ -311,8 +312,9 @@ export default function MapaEntregasView() {
     const map: Record<string, string[]> = {};
     for (const f of FILTER_FIELDS)
       map[f.key] = Array.from(new Set(items.map(i => i[f.key] || "").filter(Boolean))).sort();
+    map.colecao = colecoesComTemporadas(items, temporadasPorRef);
     return map;
-  }, [items]);
+  }, [items, temporadasPorRef]);
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
@@ -323,11 +325,12 @@ export default function MapaEntregasView() {
       }
       for (const [key, vals] of Object.entries(filters)) {
         if (!vals.length) continue;
+        if (key === "colecao") { if (!vals.some(v => naColecao(i, v, temporadasPorRef))) return false; continue; }
         if (!vals.includes(i[key] || "")) return false;
       }
       return true;
     });
-  }, [items, filters, search]);
+  }, [items, filters, search, temporadasPorRef]);
 
   const activeCount = Object.values(filters).filter(v => v.length > 0).length;
 

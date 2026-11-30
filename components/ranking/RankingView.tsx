@@ -4,6 +4,7 @@ import COLUMNS from "@/lib/columns";
 import { fetchRanking, type RankingDados, type RankingItem } from "@/lib/linx-client";
 import MultiSelect, { normalizarFiltros, comFiltro } from "@/components/ui/MultiSelect";
 import { CANAIS, canalDaFilial } from "@/lib/canais";
+import type { TemporadasPorRef } from "@/lib/colecao";
 
 // Recorta a referência às filiais escolhidas (filtro de canal/filial): estoque
 // e venda — totais, por cor e por loja — passam a contar só essas filiais.
@@ -30,7 +31,7 @@ function recortar(it: RankingItem, ok: (filial: string) => boolean): RankingItem
 // Cada card traz as duas coisas por cor e por loja, lado a lado.
 
 type Modo = "vendas" | "estoque";
-type Props = { modo: Modo; rows: any[] };
+type Props = { modo: Modo; rows: any[]; temporadasPorRef?: TemporadasPorRef };
 
 // Mesmos filtros de Desenvolvimento (selects com cadastro + forn. tecido),
 // com a coleção do Linx no lugar da coleção do PLM — ref antiga não está no PLM.
@@ -84,7 +85,7 @@ function Foto({ refProd, tamanho, grande = false }: { refProd: string; tamanho: 
   );
 }
 
-export default function RankingView({ modo, rows }: Props) {
+export default function RankingView({ modo, rows, temporadasPorRef = {} }: Props) {
   const chaveSalva = `plm_ranking_${modo}`;
   const salvo = useMemo(() => {
     if (typeof window === "undefined") return {} as any;
@@ -193,7 +194,12 @@ export default function RankingView({ modo, rows }: Props) {
     const termo = q.trim().toUpperCase();
     const lista = itensBase.filter(it => {
       if (termo && !`${it.ref} ${it.desc}`.toUpperCase().includes(termo)) return false;
-      for (const [k, v] of Object.entries(fl)) if (v.length && !v.includes(campo(it, k))) return false;
+      for (const [k, v] of Object.entries(fl)) {
+        if (!v.length) continue;
+        // Coleção: a do Linx OU uma temporada em que a ref tem ficha (clássicos).
+        if (k === "colecao" && (temporadasPorRef[it.ref] || []).some(t => v.includes(t))) continue;
+        if (!v.includes(campo(it, k))) return false;
+      }
       // Ranking de estoque é de quem tem estoque atual OU futuro — nos dois
       // modos ("Atual" e "Atual + futuro"), que só mudam a ORDEM. Antes o modo
       // "Atual" tirava quem só tinha futuro, e os totais de Futuro e Total do
@@ -204,19 +210,22 @@ export default function RankingView({ modo, rows }: Props) {
     });
     return lista.sort((a, b) => principal(b) - principal(a) || apoio(b) - apoio(a) || a.ref.localeCompare(b.ref));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dados, itensBase, q, fl, modo, vendasOk, plmPorRef, porTotal]);
+  }, [dados, itensBase, q, fl, modo, vendasOk, plmPorRef, porTotal, temporadasPorRef]);
 
   const opcoes = useMemo(() => {
     const o: Record<string, string[]> = {};
     if (!dados) return o;
     for (const f of FILTROS) {
       const s = new Set<string>();
-      for (const it of dados.itens) { const v = campo(it, f.key); if (v) s.add(v); }
+      for (const it of dados.itens) {
+        const v = campo(it, f.key); if (v) s.add(v);
+        if (f.key === "colecao") (temporadasPorRef[it.ref] || []).forEach(t => s.add(t));
+      }
       o[f.key] = Array.from(s).sort((a, b) => a.localeCompare(b, "pt-BR"));
     }
     return o;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dados, plmPorRef]);
+  }, [dados, plmPorRef, temporadasPorRef]);
 
   const grupos = useMemo(() => {
     const m = new Map<string, { nome: string; total: number; apoio: number; itens: RankingItem[] }>();

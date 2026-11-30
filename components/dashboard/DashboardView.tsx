@@ -5,7 +5,7 @@ import { fmtBRL as _fmtBRL } from "@/lib/utils";
 import MultiSelect, { comFiltro } from "@/components/ui/MultiSelect";
 const fmtBrl = (v: number) => _fmtBRL(v, { decimals: 0 });
 
-type Props = { rows: any[]; variantes: Record<string, string[]>; variantesPorColecao?: Record<string, Record<string, string[]>> };
+type Props = { rows: any[]; variantes: Record<string, string[]>; variantesPorColecao?: Record<string, Record<string, string[]>>; temporadasPorRef?: Record<string, string[]> };
 
 /* ── Paleta (identidade AUSTRAL PLM by AusTab) ──
    Os nomes B900…B50 foram mantidos para não mexer no resto do arquivo; os
@@ -66,7 +66,7 @@ const DEV_FILTERS = [
   { key: "fornecedor", label: "Fornecedor" }, { key: "operacao", label: "Operação" },
 ];
 
-export default function DashboardView({ rows, variantes: variantesTodas, variantesPorColecao = {} }: Props) {
+export default function DashboardView({ rows, variantes: variantesTodas, variantesPorColecao = {}, temporadasPorRef = {} }: Props) {
   const [group,  setGroup]  = useState("estilo");
   const [subTab, setSubTab] = useState("desenvolvimento");
   const [fluxo,  setFluxo]  = useState<any[]>([]);
@@ -85,7 +85,8 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
     return () => { document.removeEventListener("mousedown", fora); document.removeEventListener("touchstart", fora); };
   }, [colAberto]);
   const toggleColecao = (v: string) => setColecoes(p => p.includes(v) ? p.filter(x => x !== v) : [...p, v]);
-  const temporadasSelecionadas = (ref: string) => Object.keys(variantesPorColecao[ref] || {}).filter(t => colecoes.includes(t));
+  // Temporadas em que a ref tem ficha (mesmo sem cor ainda) — ver lib/colecao.
+  const temporadasSelecionadas = (ref: string) => (temporadasPorRef[ref] || []).filter(t => colecoes.includes(t));
   const naColecao = (r: any) => !colecoes.length || colecoes.includes(r.colecao) || temporadasSelecionadas(r.ref).length > 0;
 
   // Cores que contam em cada referência: com o clássico entrando só pela
@@ -97,11 +98,11 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
       if (colecoes.includes(r.colecao)) return;
       const temps = temporadasSelecionadas(r.ref);
       if (!temps.length) return;
-      out[r.ref] = Array.from(new Set(temps.flatMap(t => variantesPorColecao[r.ref][t])));
+      out[r.ref] = Array.from(new Set(temps.flatMap(t => variantesPorColecao[r.ref]?.[t] || [])));
     });
     return out;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, variantesTodas, variantesPorColecao, colecoes]);
+  }, [rows, variantesTodas, variantesPorColecao, colecoes, temporadasPorRef]);
 
   useEffect(() => { fetchControleFluxo().then(setFluxo); }, []);
 
@@ -120,12 +121,12 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
     Object.entries(fl).forEach(([k, v]) => { if (v.length) r = r.filter((x: any) => v.includes(x[k])); });
     return r;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, fl, colecoes, variantesPorColecao]);
+  }, [rows, fl, colecoes, variantesPorColecao, temporadasPorRef]);
 
   const uv = (k: string) => Array.from(new Set(rows.map((r: any) => r[k]).filter(Boolean))).sort() as string[];
   const sf = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
   const ac = Object.values(fl).filter(v => v.length).length + colecoes.length;
-  const opcoesColecao = Array.from(new Set([...uv("colecao"), ...Object.values(variantesPorColecao).flatMap(t => Object.keys(t))])).sort();
+  const opcoesColecao = Array.from(new Set([...uv("colecao"), ...Object.values(temporadasPorRef).flat()])).sort();
 
   /* compras rows = rows that have purchase intent (fornecedor set) */
   const comprasRows = useMemo(() => rows.filter((r: any) => r.fornecedor), [rows]);
@@ -134,7 +135,7 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
     Object.entries(fl).forEach(([k, v]) => { if (v.length) r = r.filter((x: any) => v.includes(x[k])); });
     return r;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [comprasRows, fl, colecoes, variantesPorColecao]);
+  }, [comprasRows, fl, colecoes, variantesPorColecao, temporadasPorRef]);
 
   const byKey = (src: any[], key: string, limit = 10) => {
     const c: Record<string, number> = {};

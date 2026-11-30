@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { fetchControleFluxo, upsertControleFluxo, fetchLaudosPPTodos, fetchPedidosProducao, fetchFichaResolvida, criarLaudoPPPedido, upsertLaudoPPPedido, avisarPreRecebida, type LaudoPPPedido } from "@/lib/db";
 import { subscribeRealtime } from "@/lib/realtime";
+import type { TemporadasPorRef } from "@/lib/colecao";
 import { STATUS_ESTILO, STATUS_PRE_PRODUCAO_COLORS, STATUS_PP_LIBERADA_ANTES } from "@/lib/constants";
 import { juntarPedidos, mesclarFontes, fmtBR, hojeISO, pillPreRecebida, LAUDO_ATRASADO, DIAS_UTEIS_LAUDO, SITUACAO_PP, PRODUCAO_PP, type PedidoPP, type PedidoListaPP, type SituacaoPP } from "@/lib/preproducao";
 
@@ -105,9 +106,12 @@ function Barra({ c }: { c: Contagem }) {
 
 const uniq = (xs: string[]) => Array.from(new Set(xs.filter(Boolean))).sort((a, b) => a.localeCompare(b, "pt-BR"));
 
-type Props = { rows: any[]; onOpenLaudo: (row: any) => void };
+type Props = { rows: any[]; onOpenLaudo: (row: any) => void; temporadasPorRef?: TemporadasPorRef };
 
-export default function PreProducaoView({ rows, onOpenLaudo }: Props) {
+// Coleções da ref: a do produto + as temporadas em que tem ficha (clássicos).
+const colecoesDaRef = (r: any, temps: TemporadasPorRef) => Array.from(new Set([r.colecao || "—", ...(temps[r.ref] || [])]));
+
+export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = {} }: Props) {
   const [fluxoMap, setFluxoMap] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
@@ -223,7 +227,7 @@ export default function PreProducaoView({ rows, onOpenLaudo }: Props) {
     return peds;
   };
 
-  const opColecao = useMemo(() => uniq(elegiveis.map(r => r.colecao || "")), [elegiveis]);
+  const opColecao = useMemo(() => uniq(elegiveis.flatMap(r => colecoesDaRef(r, temporadasPorRef).filter(c => c !== "—"))), [elegiveis, temporadasPorRef]);
   const opFornecedor = useMemo(() => uniq(elegiveis.map(r => r.fornecedor || "")), [elegiveis]);
   const opGrupo = useMemo(() => uniq(elegiveis.map(r => r.grupo || "")), [elegiveis]);
 
@@ -236,15 +240,15 @@ export default function PreProducaoView({ rows, onOpenLaudo }: Props) {
   // Resumo por coleção (ignora o filtro de coleção, pra servir de atalho).
   const porColecao = useMemo(() => {
     const m: Record<string, Contagem> = {};
-    base.forEach(r => {
-      const c = (m[r.colecao || "—"] ||= vazio());
+    base.forEach(r => colecoesDaRef(r, temporadasPorRef).forEach(col => {
+      const c = (m[col] ||= vazio());
       c[catDe(stDe(r))]++; c.total++;
-    });
+    }));
     return Object.entries(m).sort((a, b) => b[1].sem - a[1].sem || b[1].total - a[1].total);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base, fluxoMap]);
+  }, [base, fluxoMap, temporadasPorRef]);
 
-  const doColecao = useMemo(() => base.filter(r => !fColecao || (r.colecao || "—") === fColecao), [base, fColecao]);
+  const doColecao = useMemo(() => base.filter(r => !fColecao || colecoesDaRef(r, temporadasPorRef).includes(fColecao)), [base, fColecao, temporadasPorRef]);
 
   const resumo = useMemo(() => {
     const c = vazio();

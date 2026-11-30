@@ -5,8 +5,9 @@ import { fetchTecidos, marcarEtiquetasImpressas, desmarcarEtiquetasImpressas } f
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import { fmtBRL } from "@/lib/utils";
+import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
 
-interface Props { rows: any[]; setRows?: (fn: any) => void; variantes: Record<string, string[]> }
+interface Props { rows: any[]; setRows?: (fn: any) => void; variantes: Record<string, string[]>; temporadasPorRef?: TemporadasPorRef }
 
 /* ── Helpers ── */
 const isMostOrProd = (s: string) => {
@@ -463,7 +464,7 @@ const STYLES = `
 `;
 
 /* ── Main view ── */
-export default function EtiquetasLineView({ rows, setRows, variantes }: Props) {
+export default function EtiquetasLineView({ rows, setRows, variantes, temporadasPorRef = {} }: Props) {
   const { confirm, Dialog: ConfirmDialog } = useConfirm();
   const { success, error: showError, Container: ToastContainer } = useToast();
   // Impressão: todas / só as que faltam imprimir (nunca impressas ou alteradas
@@ -494,8 +495,9 @@ setTecidoCompMap(map);
     const map: Record<string, string[]> = {};
     for (const f of FILTER_FIELDS)
       map[f.key] = Array.from(new Set(rows.map(i => i[f.key] || "").filter(Boolean))).sort();
+    map.colecao = colecoesComTemporadas(rows, temporadasPorRef);
     return map;
-  }, [rows]);
+  }, [rows, temporadasPorRef]);
 
   // Item como sai na etiqueta (composição do cadastro de tecidos).
   const comoImpresso = (item: any) => ({ ...item, composicao: tecidoCompMap[item.tecido] || item.composicao || "" });
@@ -504,10 +506,11 @@ setTecidoCompMap(map);
   const filteredBase = useMemo(() => rows.filter(i => {
     for (const [key, vals] of Object.entries(filters)) {
       if (vals.length === 0) continue;
+      if (key === "colecao") { if (!vals.some(v => naColecao(i, v, temporadasPorRef))) return false; continue; }
       if (!vals.includes(i[key] || "")) return false;
     }
     return true;
-  }), [rows, filters]);
+  }), [rows, filters, temporadasPorRef]);
   const contagem = useMemo(() => {
     const c = { pendente: 0, impressa: 0, alterada: 0 };
     filteredBase.forEach(i => { c[situacao(i)]++; });
