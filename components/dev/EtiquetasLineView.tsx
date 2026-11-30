@@ -6,6 +6,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import { fmtBRL } from "@/lib/utils";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
+import { casaFiltro, filtrosDeCusto } from "@/lib/filtros-preco";
 
 interface Props { rows: any[]; setRows?: (fn: any) => void; variantes: Record<string, string[]>; temporadasPorRef?: TemporadasPorRef }
 
@@ -59,6 +60,7 @@ function situacaoImpressao(item: any, cores: string[]): SituacaoImpressao {
 const fmtDataCurta = (iso: string) => { const d = new Date(iso); return isNaN(d.getTime()) ? "" : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }); };
 
 /* ── Filter fields ── */
+const CUSTO_KEYS = new Set(["status_preco", "status_compras", "custo_inicial", "markup_inicial", "_varejo_ini", "preco_target", "_markup_target", "custo_final", "_markup_final", "varejo_final"]);
 const FILTER_FIELDS = [
   { key: "status",       label: "Status" },
   { key: "colecao",      label: "Coleção" },
@@ -503,10 +505,13 @@ setTecidoCompMap(map);
   const comoImpresso = (item: any) => ({ ...item, composicao: tecidoCompMap[item.tecido] || item.composicao || "" });
   const situacao = (item: any) => situacaoImpressao(comoImpresso(item), variantes[item.ref] || []);
 
+  // Filtros de custo (mesmos de Preços): status de preço/compras e colunas de preço preenchidas ou vazias.
+  const filtrosCusto = useMemo(() => filtrosDeCusto(rows), [rows]);
   const filteredBase = useMemo(() => rows.filter(i => {
     for (const [key, vals] of Object.entries(filters)) {
       if (vals.length === 0) continue;
       if (key === "colecao") { if (!vals.some(v => naColecao(i, v, temporadasPorRef))) return false; continue; }
+      if (CUSTO_KEYS.has(key)) { if (!casaFiltro(i, key, vals)) return false; continue; }
       if (!vals.includes(i[key] || "")) return false;
     }
     return true;
@@ -662,6 +667,13 @@ setTecidoCompMap(map);
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {FILTER_FIELDS.map(f => (
                 <MultiSelect key={f.key} label={f.label} options={optionsFor[f.key] || []}
+                  selected={filters[f.key] || []} onChange={vals => setFilter(f.key, vals)} />
+              ))}
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--label-secondary)", margin: "12px 0 6px" }}>Custos</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {filtrosCusto.map(f => (
+                <MultiSelect key={f.key} label={f.label} options={f.options}
                   selected={filters[f.key] || []} onChange={vals => setFilter(f.key, vals)} />
               ))}
             </div>

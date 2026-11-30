@@ -25,6 +25,7 @@ import BulkEditBar, { type BulkField } from "@/components/ui/BulkEditBar";
 import MultiSelect, { normalizarFiltros, comFiltro } from "@/components/ui/MultiSelect";
 import FichaExportLote from "@/components/ficha/FichaExportLote";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
+import { STATUS_PRECO_OPTS, PRICE_COLS, getPriceVal, casaFiltro, VAZIO, PREENCHIDO, VAZIA } from "@/lib/filtros-preco";
 
 // "2026-03-13" -> "13/03/26" (compacto para a lista de pedidos)
 function fmtDataBR(iso?: string): string {
@@ -41,7 +42,6 @@ const ALWAYS_VISIBLE = ["ref"];
 const OCULTAS_PADRAO_COMPRAS = ["tecido", "composicao", "forn_tecido", "subgrupo", "operacao"];
 
 // ── Colunas de status exclusivas de Compras ───────────────────────────────
-const STATUS_PRECO_OPTS = ["SEM CUSTO","CUSTO COL. ANTIGA - REVER","CUSTO SOLICITADO","EM NEGOCIAÇÃO","CUSTO FECHADO"];
 const SP_PRECO_STYLE: Record<string,{bg:string;color:string}> = {
   "SEM CUSTO":         {bg:"#F3EFEA",color:"var(--label-secondary)"},
   "CUSTO COL. ANTIGA - REVER": {bg:"#FDF3D0", color:"#7A5A00"},
@@ -60,42 +60,9 @@ const COMPRAS_STATUS_COLS = [
   {key:"status_compras", label:"Status Compras", width:210, opts:STATUS_COMPRAS_OPTS, styles:SP_COMPRAS_STYLE},
 ];
 
-// ── Colunas financeiras exclusivas de Compras ──────────────────────────────
-const PRICE_COLS = [
-  { key: "custo_inicial",   label: "Custo inicial",    width: 115, computed: false },
-  { key: "markup_inicial",  label: "Markup inicial",   width: 115, computed: false },
-  { key: "_varejo_ini",     label: "$ Varejo inicial", width: 125, computed: true  },
-  { key: "preco_target",    label: "$ Target",         width: 105, computed: false },
-  { key: "_markup_target",  label: "Markup target",    width: 115, computed: true  },
-  { key: "custo_final",     label: "Custo final",      width: 105, computed: false },
-  { key: "_markup_final",   label: "Markup final",     width: 110, computed: true  },
-  { key: "varejo_final",    label: "$ Varejo final",   width: 120, computed: false },
-];
 const MULT_KEYS = new Set(["markup_inicial", "_markup_target", "_markup_final"]);
 
-function getPriceVal(key: string, row: any): number | null {
-  const n = (k: string) => { const v = parseFloat(row[k]); return isNaN(v) || row[k] == null ? null : v; };
-  if (key === "_varejo_ini")    { const c = n("custo_inicial"),  m = n("markup_inicial"); return c !== null && m !== null ? c * m : null; }
-  if (key === "_markup_target") { const t = n("preco_target"),   c = n("custo_inicial");  return t !== null && c !== null && c > 0 ? t / c : null; }
-  if (key === "_markup_final")  { const v = n("varejo_final"),   c = n("custo_final");    return v !== null && c !== null && c > 0 ? v / c : null; }
-  return n(key);
-}
 
-// Filtros extras de Preços: status (com opção "(vazio)") e as colunas de
-// preço como "Preenchido" / "Vazio" — pra achar o que ainda falta precificar.
-const VAZIO = "(vazio)";
-const PREENCHIDO = "Preenchido";
-const VAZIA = "Vazio";
-const PRICE_KEYS = new Set(PRICE_COLS.map(c => c.key));
-function casaFiltro(row: any, k: string, v: string[]): boolean {
-  if (PRICE_KEYS.has(k)) {
-    const tem = getPriceVal(k, row) !== null;
-    return (tem && v.includes(PREENCHIDO)) || (!tem && v.includes(VAZIA));
-  }
-  const val = row[k];
-  if (val == null || String(val).trim() === "") return v.includes(VAZIO);
-  return v.includes(val);
-}
 
 export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOnly = false, permPrefix = "", hiddenColumns = [], temporadasPorRef = {} }: Props) {
   const { user } = useAuth();
