@@ -41,9 +41,10 @@ const ALWAYS_VISIBLE = ["ref"];
 const OCULTAS_PADRAO_COMPRAS = ["tecido", "composicao", "forn_tecido", "subgrupo", "operacao"];
 
 // ── Colunas de status exclusivas de Compras ───────────────────────────────
-const STATUS_PRECO_OPTS = ["SEM CUSTO","CUSTO SOLICITADO","EM NEGOCIAÇÃO","CUSTO FECHADO"];
+const STATUS_PRECO_OPTS = ["SEM CUSTO","CUSTO COL. ANTIGA - REVER","CUSTO SOLICITADO","EM NEGOCIAÇÃO","CUSTO FECHADO"];
 const SP_PRECO_STYLE: Record<string,{bg:string;color:string}> = {
   "SEM CUSTO":         {bg:"#F3EFEA",color:"var(--label-secondary)"},
+  "CUSTO COL. ANTIGA - REVER": {bg:"#FDF3D0", color:"#7A5A00"},
   "CUSTO SOLICITADO":  {bg:"#FDEBDD",  color:"#8A3A08"},
   "EM NEGOCIAÇÃO":     {bg:"rgba(0,122,255,0.12)",  color:"var(--system-blue)"},
   "CUSTO FECHADO":     {bg:"#E2F2E9",  color:"#0E6A40"},
