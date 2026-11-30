@@ -80,6 +80,22 @@ function getPriceVal(key: string, row: any): number | null {
   return n(key);
 }
 
+// Filtros extras de Preços: status (com opção "(vazio)") e as colunas de
+// preço como "Preenchido" / "Vazio" — pra achar o que ainda falta precificar.
+const VAZIO = "(vazio)";
+const PREENCHIDO = "Preenchido";
+const VAZIA = "Vazio";
+const PRICE_KEYS = new Set(PRICE_COLS.map(c => c.key));
+function casaFiltro(row: any, k: string, v: string[]): boolean {
+  if (PRICE_KEYS.has(k)) {
+    const tem = getPriceVal(k, row) !== null;
+    return (tem && v.includes(PREENCHIDO)) || (!tem && v.includes(VAZIA));
+  }
+  const val = row[k];
+  if (val == null || String(val).trim() === "") return v.includes(VAZIO);
+  return v.includes(val);
+}
+
 export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOnly = false, permPrefix = "", hiddenColumns = [], temporadasPorRef = {} }: Props) {
   const { user } = useAuth();
   const isAdmin = user?.app_metadata?.role === "admin";
@@ -264,7 +280,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     let r = novos.size ? rows.filter((x: any) => !novos.has(x.id)) : rows;
     // Clássico com ficha na temporada filtrada também entra (ver lib/colecao).
     if (colecoesAtivas.length) r = r.filter((x: any) => colecoesAtivas.some(c => naColecao(x, c, temporadasPorRef)));
-    Object.entries(fl).forEach(([k,v]) => { if(v.length) r = r.filter((x:any) => v.includes(x[k])); });
+    Object.entries(fl).forEach(([k,v]) => { if(v.length) r = r.filter((x:any) => casaFiltro(x, k, v)); });
     if(q) { const s=q.toLowerCase(); r = r.filter((x:any) => (x.ref+x.desc+x.tecido+x.composicao+x.fornecedor+x.forn_tecido+x.estilista+x.tab_medidas).toLowerCase().includes(s)); }
     if (sort) {
       const col = COLUMNS.find(c => c.key === sort.key);
@@ -478,6 +494,13 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   const opts = (k:string):string[] => cad[k] || [];
   const uv = (k:string):string[] => Array.from(new Set(rows.map((r:any)=>r[k]).filter(Boolean))).sort();
   const sf2 = (k:string,v:string[]) => setFl(p=>comFiltro(p,k,v));
+  const filtrosDef: { key: string; label: string; options: string[] }[] = [
+    ...FC.filter(c => !hiddenColumns.includes(c.key)).map(c => ({ key: c.key, label: c.label, options: uv(c.key) })),
+    ...(permPrefix === "compras_" ? [
+      ...COMPRAS_STATUS_COLS.map(sc => ({ key: sc.key, label: sc.label, options: [...sc.opts, ...uv(sc.key).filter(o => !sc.opts.includes(o)), VAZIO] })),
+      ...PRICE_COLS.map(pc => ({ key: pc.key, label: pc.label, options: [PREENCHIDO, VAZIA] })),
+    ] : []),
+  ];
 
   const handleExport = () => {
     const visReg  = COLUMNS.filter(c => isColVisible(c.key) && c.type !== "action");
@@ -594,9 +617,9 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
         {!readOnly && !isAdmin && <span style={{ fontSize: 11, color: "var(--label-tertiary)" }}>Apenas campos com permissão podem ser editados</span>}
       </div>
 
-      {sf&&(<div className="apple-card p-4 mb-4 bg-[var(--bg-secondary)]"><div className="flex items-center justify-between mb-3"><span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--label-secondary)]">Filtrar por</span>{ac>0&&<button onClick={()=>{setFl({});setQ("");}} className="text-[12px] text-[var(--system-blue)] font-medium">Limpar todos</button>}</div><div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">{FC.map(c=>(<div key={c.key}><label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">{c.label}</label><MultiSelect value={fl[c.key]||[]} options={uv(c.key)} onChange={v=>sf2(c.key,v)} className="text-[12px] py-1.5"/></div>))}</div></div>)}
+      {sf&&(<div className="apple-card p-4 mb-4 bg-[var(--bg-secondary)]"><div className="flex items-center justify-between mb-3"><span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--label-secondary)]">Filtrar por</span>{ac>0&&<button onClick={()=>{setFl({});setQ("");}} className="text-[12px] text-[var(--system-blue)] font-medium">Limpar todos</button>}</div><div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">{filtrosDef.map(c=>(<div key={c.key}><label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">{c.label}</label><MultiSelect value={fl[c.key]||[]} options={c.options} onChange={v=>sf2(c.key,v)} className="text-[12px] py-1.5"/></div>))}</div></div>)}
 
-      {ac>0&&!sf&&(<div className="flex flex-wrap gap-1.5 mb-3">{Object.entries(fl).map(([k,v])=>{if(!v.length)return null;const c=COLUMNS.find(x=>x.key===k);return(<span key={k} className="inline-flex items-center gap-1 bg-blue-50 text-[var(--system-blue)] rounded-lg px-2.5 py-1 text-[12px] font-medium"><span className="text-blue-300">{c?.label}:</span>{v.join(", ")}<button onClick={()=>sf2(k,[])} className="ml-0.5 text-blue-300 hover:text-[var(--system-blue)]">×</button></span>);})} <button onClick={()=>{setFl({});setQ("");}} className="text-[12px] text-[var(--label-tertiary)] px-2 py-1">Limpar</button></div>)}
+      {ac>0&&!sf&&(<div className="flex flex-wrap gap-1.5 mb-3">{Object.entries(fl).map(([k,v])=>{if(!v.length)return null;const c=filtrosDef.find(x=>x.key===k)||COLUMNS.find(x=>x.key===k);return(<span key={k} className="inline-flex items-center gap-1 bg-blue-50 text-[var(--system-blue)] rounded-lg px-2.5 py-1 text-[12px] font-medium"><span className="text-blue-300">{c?.label}:</span>{v.join(", ")}<button onClick={()=>sf2(k,[])} className="ml-0.5 text-blue-300 hover:text-[var(--system-blue)]">×</button></span>);})} <button onClick={()=>{setFl({});setQ("");}} className="text-[12px] text-[var(--label-tertiary)] px-2 py-1">Limpar</button></div>)}
 
       {/* Clone modal */}
       {cloneSource && (
