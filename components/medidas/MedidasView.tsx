@@ -3,7 +3,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { uploadImage } from "@/lib/storage";
 import {
   fetchTabelasMedidas, fetchTabelaPontos, fetchCadastros, fetchGraduacoes,
-  createTabelaMedidas, deleteTabelaMedidas,
+  createTabelaMedidas, deleteTabelaMedidas, updateTabelaMedidas,
   upsertPontos, upsertGraduacoes, saveTabelaImagemModoMedir, saveTabelaAreaMedia,
 } from "@/lib/db";
 import { subscribeRealtime } from "@/lib/realtime";
@@ -120,7 +120,7 @@ export default function MedidasView() {
   useEffect(() => {
     const doSel = (row: any) => sel && (!row?.tabela_id || row.tabela_id === sel.id);
     const unsub = subscribeRealtime("medidas-sync", [
-      { table: "tabelas_medidas", onInsert: () => loadTabelas(), onDelete: () => loadTabelas() },
+      { table: "tabelas_medidas", onInsert: () => loadTabelas(), onDelete: () => loadTabelas(), onUpdate: () => loadTabelas() },
       {
         table: "tabela_medida_pontos",
         onUpdate: (row) => { if (doSel(row)) recarregar("pontos", sel!.id); },
@@ -147,6 +147,7 @@ export default function MedidasView() {
 
   const selectTable = async (t: Tabela) => {
     descarregar();
+    setEditando(false);
     setSel(t);
     setSec("base");
     setIm1((t as any).imagem_modo_medir || null);
@@ -291,6 +292,55 @@ export default function MedidasView() {
     setShowNew(false);
   };
 
+  // Editar tabela já cadastrada: nome, grade e tamanho base. A grade é
+  // escolhida pela lista de tamanhos (chave "PP|P|M|G|GG").
+  const [editando, setEditando] = useState(false);
+  const [editNome, setEditNome] = useState("");
+  const [editTams, setEditTams] = useState("");
+  const [editBase, setEditBase] = useState("");
+  const [editErro, setEditErro] = useState("");
+  const [editSalvando, setEditSalvando] = useState(false);
+  const opcoesGradeEdit = useMemo(() => {
+    const out = esquemas.map(e => ({ chave: e.tamanhos.join("|"), label: `${e.label} (${e.tamanhos.join(", ")})`, tamanhos: e.tamanhos, base: e.base }));
+    const atual = sel?.tamanhos || [];
+    if (atual.length && !out.some(o => o.chave === atual.join("|")))
+      out.unshift({ chave: atual.join("|"), label: `Atual (${atual.join(", ")})`, tamanhos: atual, base: sel?.tamanho_base || baseSugerida(atual) });
+    return out;
+  }, [esquemas, sel]);
+  const abrirEdicao = () => {
+    if (!sel) return;
+    setEditNome(sel.nome);
+    setEditTams((sel.tamanhos || []).join("|"));
+    setEditBase(sel.tamanho_base || "");
+    setEditErro("");
+    setEditando(true);
+  };
+  const tamsEdit = editTams ? editTams.split("|") : [];
+  const salvarEdicao = async () => {
+    if (!sel) return;
+    const nome = editNome.trim().toUpperCase();
+    const base = tamsEdit.includes(editBase) ? editBase : baseSugerida(tamsEdit);
+    const mudouGrade = tamsEdit.join("|") !== (sel.tamanhos || []).join("|") || base !== (sel.tamanho_base || "");
+    if (nome !== sel.nome && !confirm(`Renomear "${sel.nome}" para "${nome}"?
+
+Os produtos e fichas que usam esta tabela passam a apontar para o novo nome.`)) return;
+    if (mudouGrade && grad.length && !confirm("Mudar a grade ou o tamanho base recalcula a graduação a partir da medida base e das ampliações. Tamanhos novos ficam sem ampliação até você preencher. Continuar?")) return;
+    setEditSalvando(true);
+    descarregar();
+    const erro = await updateTabelaMedidas(sel.id, sel.nome, { nome, tamanhos: tamsEdit, tamanho_base: base });
+    setEditSalvando(false);
+    if (erro) { setEditErro(erro); return; }
+    const atualizada = { ...sel, nome, tamanhos: tamsEdit, tamanho_base: base };
+    setSel(atualizada);
+    setTabelas(p => p.map(t => (t.id === sel.id ? { ...t, nome, tamanhos: tamsEdit, tamanho_base: base } : t)).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")));
+    setEditando(false);
+    // Graduação regravada com os valores da grade nova.
+    if (mudouGrade && grad.length) {
+      const calc = grad.map((r, i) => ({ ...r, valores: calcularDaBase(r as any, tamsEdit, base, pontos[i]?.tabela ?? r.valores?.[base] ?? "") }));
+      gravar("grad", sel.id, calc);
+    }
+  };
+
   const handleDelete = async () => {
     if (!sel || !confirm(`Excluir tabela "${sel.nome}"?`)) return;
     await deleteTabelaMedidas(sel.id);
@@ -384,7 +434,32 @@ export default function MedidasView() {
             <div className="px-5 pt-5 pb-4 border-b border-[var(--separator)]">
               <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
                 <div>
+                  {editando ? (
+                    <div className="flex flex-col gap-1.5 min-w-[280px]">
+                      <input type="text" value={editNome} onChange={e => setEditNome(e.target.value)} autoFocus
+                        onKeyDown={e => { if (e.key === "Enter") salvarEdicao(); if (e.key === "Escape") setEditando(false); }}
+                        className="apple-input text-[15px] font-semibold py-1.5" aria-label="Nome da tabela" />
+                      <div className="flex flex-wrap gap-1.5">
+                        <select value={editTams} onChange={e => { const o = opcoesGradeEdit.find(x => x.chave === e.target.value); setEditTams(e.target.value); setEditBase(o?.base || ""); }}
+                          className="apple-select text-[12px] py-1.5" aria-label="Grade">
+                          {!editTams && <option value="">Sem tamanhos</option>}
+                          {opcoesGradeEdit.map(o => <option key={o.chave} value={o.chave}>{o.label}</option>)}
+                        </select>
+                        {tamsEdit.length > 1 && (
+                          <select value={editBase} onChange={e => setEditBase(e.target.value)} className="apple-select text-[12px] py-1.5" aria-label="Tamanho base">
+                            {tamsEdit.map(t => <option key={t} value={t}>Base {t}</option>)}
+                          </select>
+                        )}
+                      </div>
+                      {editErro && <p className="text-[12px] text-[var(--system-red)]">{editErro}</p>}
+                      <div className="flex gap-1.5">
+                        <button onClick={salvarEdicao} disabled={editSalvando} className="apple-btn-primary text-[12px] py-1.5 px-3">{editSalvando ? "Salvando..." : "Salvar"}</button>
+                        <button onClick={() => setEditando(false)} className="apple-btn-secondary text-[12px] py-1.5 px-3">Cancelar</button>
+                      </div>
+                    </div>
+                  ) : (
                   <h3 className="text-[20px] font-bold tracking-[-0.02em]">{sel.nome}</h3>
+                  )}
                   <p className="text-[13px] text-[var(--label-tertiary)] mt-0.5">{tamanhos.length ? `${tamanhos[0]} a ${tamanhos[tamanhos.length - 1]} · base ${base}` : "Sem tamanhos"} · {pontos.length} pontos{grad.length > 0 ? " · Graduação disponível" : ""}</p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -398,6 +473,7 @@ export default function MedidasView() {
                       className="w-24 text-[13px] text-center tabnum border border-[var(--separator-opaque)] rounded-lg px-2 py-1 outline-none focus:border-[var(--system-blue)] bg-[var(--bg-primary)]"
                       onBlur={e => { const v = e.target.value.trim(); if (v !== String(sel.area_media ?? "")) salvarArea(v); }} />
                   </label>
+                  {!editando && <button onClick={abrirEdicao} className="apple-btn-secondary text-[12px] py-1.5 px-3">✎ Editar</button>}
                   <button onClick={handleDelete} className="text-[12px] text-[var(--system-red)] hover:bg-red-50 px-2.5 py-1.5 rounded-lg transition-colors font-medium">Excluir tabela</button>
                 </div>
               </div>

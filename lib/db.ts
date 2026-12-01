@@ -841,6 +841,33 @@ export async function createTabelaMedidas(nome: string, tamanhos: string[] = [],
   if (error) console.error("createTabelaMedidas:", error);
   return data;
 }
+// Edita nome, grade e tamanho base de uma tabela já cadastrada. O nome também
+// está gravado em produtos.tab_medidas e fichas_tecnicas.tabela_medidas (é por
+// ele que a ficha acha os pontos) — renomear leva os dois junto, senão as
+// fichas dessa tabela abririam sem medidas.
+export async function updateTabelaMedidas(
+  id: number, nomeAntigo: string, dados: { nome: string; tamanhos: string[]; tamanho_base: string },
+): Promise<string | null> {
+  const nome = dados.nome.trim().toUpperCase();
+  if (!nome) return "Informe o nome da tabela.";
+  if (nome !== nomeAntigo) {
+    const { data: outra } = await sb().from("tabelas_medidas").select("id").eq("nome", nome).neq("id", id).maybeSingle();
+    if (outra) return `Já existe uma tabela chamada "${nome}".`;
+  }
+  const { error } = await sb().from("tabelas_medidas").update({ nome, tamanhos: dados.tamanhos, tamanho_base: dados.tamanho_base }).eq("id", id);
+  if (error) { console.error("updateTabelaMedidas:", error); return "Não foi possível salvar a tabela."; }
+  if (nome !== nomeAntigo) {
+    const [p, f] = await Promise.all([
+      sb().from("produtos").update({ tab_medidas: nome }).eq("tab_medidas", nomeAntigo),
+      sb().from("fichas_tecnicas").update({ tabela_medidas: nome }).eq("tabela_medidas", nomeAntigo),
+    ]);
+    if (p.error || f.error) {
+      console.error("updateTabelaMedidas (refs):", p.error || f.error);
+      return "A tabela foi renomeada, mas nem todos os produtos/fichas foram atualizados. Avise o suporte.";
+    }
+  }
+  return null;
+}
 export async function deleteTabelaMedidas(id: number) {
   const { error } = await sb().from("tabelas_medidas").delete().eq("id", id);
   if (error) console.error("deleteTabelaMedidas:", error);
