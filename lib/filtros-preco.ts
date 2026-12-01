@@ -4,6 +4,15 @@ import { STATUS_COMPRAS_OPTS } from "@/lib/constants";
 
 export const STATUS_PRECO_OPTS = ["SEM CUSTO","CUSTO COL. ANTIGA - REVER","CUSTO SOLICITADO","EM NEGOCIAÇÃO","CUSTO FECHADO"];
 
+// Cores do status de preço — as mesmas em Preços e na etiqueta.
+export const STATUS_PRECO_STYLE: Record<string, { bg: string; color: string }> = {
+  "SEM CUSTO":                 { bg: "#F3EFEA", color: "#5A554E" },
+  "CUSTO COL. ANTIGA - REVER": { bg: "#FDF3D0", color: "#7A5A00" },
+  "CUSTO SOLICITADO":          { bg: "#FDEBDD", color: "#8A3A08" },
+  "EM NEGOCIAÇÃO":             { bg: "rgba(0,122,255,0.12)", color: "#0058B8" },
+  "CUSTO FECHADO":             { bg: "#E2F2E9", color: "#0E6A40" },
+};
+
 export const PRICE_COLS = [
   { key: "custo_inicial",   label: "Custo inicial",    width: 115, computed: false },
   { key: "markup_inicial",  label: "Markup inicial",   width: 115, computed: false },

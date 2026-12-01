@@ -25,7 +25,7 @@ import BulkEditBar, { type BulkField } from "@/components/ui/BulkEditBar";
 import MultiSelect, { normalizarFiltros, comFiltro } from "@/components/ui/MultiSelect";
 import FichaExportLote from "@/components/ficha/FichaExportLote";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
-import { STATUS_PRECO_OPTS, PRICE_COLS, getPriceVal, casaFiltro, VAZIO, PREENCHIDO, VAZIA } from "@/lib/filtros-preco";
+import { STATUS_PRECO_OPTS, STATUS_PRECO_STYLE, PRICE_COLS, getPriceVal, casaFiltro, VAZIO, PREENCHIDO, VAZIA } from "@/lib/filtros-preco";
 
 // "2026-03-13" -> "13/03/26" (compacto para a lista de pedidos)
 function fmtDataBR(iso?: string): string {
@@ -42,13 +42,8 @@ const ALWAYS_VISIBLE = ["ref"];
 const OCULTAS_PADRAO_COMPRAS = ["tecido", "composicao", "forn_tecido", "subgrupo", "operacao"];
 
 // ── Colunas de status exclusivas de Compras ───────────────────────────────
-const SP_PRECO_STYLE: Record<string,{bg:string;color:string}> = {
-  "SEM CUSTO":         {bg:"#F3EFEA",color:"var(--label-secondary)"},
-  "CUSTO COL. ANTIGA - REVER": {bg:"#FDF3D0", color:"#7A5A00"},
-  "CUSTO SOLICITADO":  {bg:"#FDEBDD",  color:"#8A3A08"},
-  "EM NEGOCIAÇÃO":     {bg:"rgba(0,122,255,0.12)",  color:"var(--system-blue)"},
-  "CUSTO FECHADO":     {bg:"#E2F2E9",  color:"#0E6A40"},
-};
+// Na tela de Preços o "SEM CUSTO" e o "EM NEGOCIAÇÃO" usam as cores do tema.
+const SP_PRECO_STYLE: Record<string,{bg:string;color:string}> = { ...STATUS_PRECO_STYLE, "SEM CUSTO": {bg:"#F3EFEA",color:"var(--label-secondary)"}, "EM NEGOCIAÇÃO": {bg:"rgba(0,122,255,0.12)",color:"var(--system-blue)"} };
 const SP_COMPRAS_STYLE: Record<string,{bg:string;color:string}> = {
   "PEDIDO MOST. COLOCADO":     {bg:"#FDEBDD",  color:"#8A3A08"},
   "MOSTRUÁRIO ENTREGUE":       {bg:"#EBEEFD", color:"#2B44BB"},

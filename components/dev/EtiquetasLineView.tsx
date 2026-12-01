@@ -6,7 +6,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toast";
 import { fmtBRL } from "@/lib/utils";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
-import { casaFiltro, filtrosDeCusto } from "@/lib/filtros-preco";
+import { casaFiltro, filtrosDeCusto, STATUS_PRECO_STYLE } from "@/lib/filtros-preco";
 
 interface Props { rows: any[]; setRows?: (fn: any) => void; variantes: Record<string, string[]>; temporadasPorRef?: TemporadasPorRef }
 
@@ -54,12 +54,20 @@ function getPrices(item: any) {
 // final, trocou o tecido…), a etiqueta fica "alterada desde a impressão".
 function conteudoEtiqueta(item: any, cores: string[]): string {
   const { statusLabel, precos } = getPrices(item);
+  return JSON.stringify([item.ref, item.desc, item.colecao, statusLabel, item.fornecedor, item.tecido, item.composicao, item.forn_tecido, cores, precos, item._temporada || "", item.status_preco || ""]);
+}
+// Formato de antes da temporada e do status de preço entrarem na etiqueta
+// (01/12/2026). Quem foi impresso nele continua "impressa" enquanto o resto não
+// mudar — senão as 127 já impressas apareceriam todas como alteradas.
+function conteudoEtiquetaAntigo(item: any, cores: string[]): string {
+  const { statusLabel, precos } = getPrices(item);
   return JSON.stringify([item.ref, item.desc, item.colecao, statusLabel, item.fornecedor, item.tecido, item.composicao, item.forn_tecido, cores, precos]);
 }
 type SituacaoImpressao = "pendente" | "impressa" | "alterada";
 function situacaoImpressao(item: any, cores: string[]): SituacaoImpressao {
   if (!item.etiqueta_impressa_em) return "pendente";
-  return item.etiqueta_impressa_conteudo === conteudoEtiqueta(item, cores) ? "impressa" : "alterada";
+  const salvo = item.etiqueta_impressa_conteudo;
+  return salvo === conteudoEtiqueta(item, cores) || salvo === conteudoEtiquetaAntigo(item, cores) ? "impressa" : "alterada";
 }
 const fmtDataCurta = (iso: string) => { const d = new Date(iso); return isNaN(d.getTime()) ? "" : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }); };
 
@@ -162,10 +170,10 @@ function Etiqueta({ item, cores }: { item: any; cores: string[] }) {
 
       {/* ══ HEADER ══ */}
       <div className="etq-header">
+        {/* Coleção | temporada(s) em que a ref tem ficha (clássicos) */}
         <div className="etq-header-left">
-          <img src="/logo-austral.png" alt="Austral" className="etq-logo" />
-          <span className="etq-line-div" />
           <span className="etq-colecao">{item.colecao || ""}</span>
+          {item._temporada && <><span className="etq-line-div" /><span className="etq-temporada">{item._temporada}</span></>}
         </div>
         <span className="etq-status-pill" style={{ background: statusColor.bg, color: statusColor.text }}>
           <span className="etq-status-dot" style={{ background: statusColor.dot }} />
@@ -207,6 +215,11 @@ function Etiqueta({ item, cores }: { item: any; cores: string[] }) {
             {cores.map(c => <span key={c} className="etq-cor-chip">{c}</span>)}
           </div>
         )}
+
+        {item.status_preco && (() => {
+          const st = STATUS_PRECO_STYLE[item.status_preco] || { bg: "#F3EFEA", color: "#3A3732" };
+          return <div className="etq-status-preco-row"><span className="etq-status-preco" style={{ background: st.bg, color: st.color }}>{item.status_preco}</span></div>;
+        })()}
       </div>
 
       {/* ══ PRICE STRIP — os 8 campos da aba Preços ══ */}
@@ -290,7 +303,11 @@ const STYLES = `
   .etq-logo { height: 36px; width: auto; max-width: 120px; filter: invert(1); mix-blend-mode: screen; object-fit: contain; }
   .etq-brand { color: #fff; font-size: 10px; font-weight: 800; letter-spacing: 0.18em; }
   .etq-line-div { width: 1px; height: 11px; background: rgba(255,255,255,0.25); }
-  .etq-colecao { color: rgba(255,255,255,0.55); font-size: 9px; font-weight: 500; letter-spacing: 0.05em; }
+  .etq-colecao { color: #fff; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; white-space: nowrap; }
+  .etq-temporada { color: #fff; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .etq-header-left { min-width: 0; }
+  .etq-status-preco-row { display: flex; margin-top: auto; padding-top: 3px; }
+  .etq-status-preco { font-size: 8px; font-weight: 800; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 999px; }
   .etq-status-pill {
     display: flex; align-items: center; gap: 4px;
     font-size: 8px; font-weight: 700; letter-spacing: 0.04em;
@@ -301,13 +318,13 @@ const STYLES = `
   .etq-section { padding: 7px 11px 5px; flex: 1; display: flex; flex-direction: column; gap: 3px; overflow: hidden; }
   .etq-ref-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
   .etq-ref { font-size: 13px; font-weight: 800; color: #111; letter-spacing: 0.02em; }
-  .etq-forn { font-size: 9px; color: #888; font-weight: 500; white-space: nowrap; }
+  .etq-forn { font-size: 11px; color: #111; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap; }
   .etq-desc { font-size: 10px; font-weight: 500; color: #333; line-height: 1.3;
     overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .etq-meta-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 1px; }
   .etq-meta-item { display: flex; flex-direction: column; }
-  .etq-meta-lbl { font-size: 7px; font-weight: 700; color: #aaa; text-transform: uppercase; letter-spacing: 0.06em; }
-  .etq-meta-val { font-size: 8px; color: #555; font-weight: 500; }
+  .etq-meta-lbl { font-size: 7px; font-weight: 700; color: #555; text-transform: uppercase; letter-spacing: 0.06em; }
+  .etq-meta-val { font-size: 8px; color: #222; font-weight: 600; }
   .etq-cores { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
   .etq-cor-chip { font-size: 8px; padding: 1px 6px; border: 1px solid #e0e0e0;
     border-radius: 3px; color: #555; background: #f7f7f9; white-space: nowrap; font-weight: 500; }
@@ -321,7 +338,7 @@ const STYLES = `
   .etq-price-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px 4px; }
   .etq-price-col-main { flex: 1.3; background: #13131f08; }
   .etq-price-col-alvo { flex: 1.3; background: #EEF3FF44; }
-  .etq-price-lbl { font-size: 7.5px; font-weight: 700; color: #aaa; text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 1px; }
+  .etq-price-lbl { font-size: 7.5px; font-weight: 700; color: #555; text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 1px; }
   .etq-price-val { font-size: 10px; font-weight: 700; color: #222; }
   .etq-price-main-val { font-size: 13px; color: #13131f; }
   .etq-price-sep { width: 1px; background: #eaebf0; margin: 5px 0; }
@@ -378,6 +395,7 @@ const STYLES = `
   .etq {
     width: 101.6mm; height: 50.8mm;
     box-sizing: border-box;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
     border: 0.3pt solid #d0d0d8;
     page-break-inside: avoid;
   }
@@ -391,7 +409,11 @@ const STYLES = `
   .etq-logo { height: 7mm; width: auto; max-width: 30mm; filter: invert(1); mix-blend-mode: screen; object-fit: contain; }
   .etq-brand { color: #fff; font-size: 7pt; font-weight: 800; letter-spacing: 0.2em; }
   .etq-line-div { width: 0.3pt; height: 3mm; background: rgba(255,255,255,0.3); }
-  .etq-colecao { color: rgba(255,255,255,0.5); font-size: 5pt; font-weight: 500; letter-spacing: 0.05em; }
+  .etq-colecao { color: #fff; font-size: 8pt; font-weight: 800; letter-spacing: 0.06em; white-space: nowrap; }
+  .etq-temporada { color: #fff; font-size: 6.5pt; font-weight: 600; letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .etq-header-left { min-width: 0; }
+  .etq-status-preco-row { display: flex; margin-top: auto; padding-top: 0.4mm; }
+  .etq-status-preco { font-size: 5pt; font-weight: 800; letter-spacing: 0.04em; padding: 0.4mm 2mm; border-radius: 3mm; }
   .etq-status-pill {
     display: flex; align-items: center; gap: 1mm;
     font-size: 4.5pt; font-weight: 700; letter-spacing: 0.04em;
@@ -402,15 +424,15 @@ const STYLES = `
   .etq-section { padding: 1mm 3mm 0.8mm; flex: 1; display: flex; flex-direction: column; gap: 0.4mm; overflow: hidden; }
   .etq-ref-row { display: flex; align-items: baseline; justify-content: space-between; gap: 2mm; }
   .etq-ref { font-size: 9pt; font-weight: 800; color: #111; }
-  .etq-forn { font-size: 5pt; color: #888; }
+  .etq-forn { font-size: 7pt; color: #000; font-weight: 800; letter-spacing: 0.03em; }
   .etq-desc { font-size: 6pt; font-weight: 500; color: #333; line-height: 1.2; max-height: 2.5em; overflow: hidden; }
   .etq-meta-row { display: flex; gap: 3mm; flex-wrap: wrap; }
   .etq-meta-item { display: flex; flex-direction: column; }
-  .etq-meta-lbl { font-size: 4pt; font-weight: 700; color: #aaa; text-transform: uppercase; letter-spacing: 0.06em; }
-  .etq-meta-val { font-size: 5pt; color: #555; }
+  .etq-meta-lbl { font-size: 4pt; font-weight: 700; color: #444; text-transform: uppercase; letter-spacing: 0.06em; }
+  .etq-meta-val { font-size: 5pt; color: #111; font-weight: 600; }
   .etq-cores { display: flex; flex-wrap: wrap; gap: 0.6mm; margin-top: 0.3mm; }
   .etq-cor-chip { font-size: 4.5pt; padding: 0.2mm 1.5mm; border: 0.3pt solid #ddd;
-    border-radius: 1mm; color: #555; background: #f5f5f7; white-space: nowrap; }
+    border-radius: 1mm; color: #111; background: #f5f5f7; white-space: nowrap; }
 
   .etq-prices {
     display: flex; align-items: stretch;
@@ -420,7 +442,7 @@ const STYLES = `
   .etq-price-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1mm 1mm; }
   .etq-price-col-main { flex: 1.3; background: rgba(19,19,31,0.04); }
   .etq-price-col-alvo { flex: 1.3; background: rgba(68,100,175,0.05); }
-  .etq-price-lbl { font-size: 4pt; font-weight: 700; color: #aaa; text-transform: uppercase; letter-spacing: 0.07em; }
+  .etq-price-lbl { font-size: 4pt; font-weight: 700; color: #444; text-transform: uppercase; letter-spacing: 0.07em; }
   .etq-price-val { font-size: 5.5pt; font-weight: 700; color: #222; }
   .etq-price-main-val { font-size: 7.5pt; color: #13131f; }
   .etq-price-sep { width: 0.3pt; background: #e0e0e8; margin: 1mm 0; }
@@ -447,7 +469,7 @@ const STYLES = `
   }
   .etq-check { flex: 1; display: flex; align-items: center; justify-content: center; gap: 1.5mm; padding: 1mm 1mm; }
   .etq-check-div { width: 0.3pt; height: 6mm; background: #e0e0e8; }
-  .etq-check-box { width: 3.5mm; height: 3.5mm; border: 0.4pt solid #bbb; flex-shrink: 0; background: white; }
+  .etq-check-box { width: 3.5mm; height: 3.5mm; border: 0.6pt solid #555; flex-shrink: 0; background: white; }
   .etq-check-lbl { font-size: 4pt; font-weight: 700; text-align: center; line-height: 1.25; }
   .etq-check-green { color: #1a7a1a; }
   .etq-check-red { color: #cc0000; }
@@ -467,7 +489,7 @@ const STYLES = `
   .etq-check-div { display: none; }
   .etq-check-green { color: #0E6A40; }
   .etq-check-red { color: #A8221D; }
-  .etq-forn { background: #F3EFEA; border-radius: 999px; padding: 1px 7px; color: #3A3732; }
+  .etq-forn { background: #F3EFEA; border-radius: 999px; padding: 1px 8px; color: #111; }
 }
 `;
 
@@ -508,7 +530,10 @@ setTecidoCompMap(map);
   }, [rows, temporadasPorRef]);
 
   // Item como sai na etiqueta (composição do cadastro de tecidos).
-  const comoImpresso = (item: any) => ({ ...item, composicao: tecidoCompMap[item.tecido] || item.composicao || "" });
+  // Temporadas em que a ref tem ficha, fora a própria coleção — vão na faixa
+  // preta ao lado da coleção ("CLÁSSICOS | INVERNO 27 · VERÃO 28").
+  const temporadaDe = (item: any) => (temporadasPorRef[item.ref] || []).filter(t => t !== item.colecao).join(" · ");
+  const comoImpresso = (item: any) => ({ ...item, composicao: tecidoCompMap[item.tecido] || item.composicao || "", _temporada: temporadaDe(item) });
   const situacao = (item: any) => situacaoImpressao(comoImpresso(item), variantes[item.ref] || []);
 
   // Filtros de custo (mesmos de Preços): status de preço/compras e colunas de preço preenchidas ou vazias.
@@ -759,7 +784,7 @@ setTecidoCompMap(map);
             toGenerate.forEach(item => {
               const qty = getQty(item.ref);
               for (let i = 0; i < qty; i++)
-                expanded.push({ ...item, composicao: tecidoCompMap[item.tecido] || item.composicao || "" });
+                expanded.push(comoImpresso(item));
             });
             return Array.from({ length: Math.ceil(expanded.length / 10) }, (_, si) => {
               const page = expanded.slice(si * 10, si * 10 + 10);
