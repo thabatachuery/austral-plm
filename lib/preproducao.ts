@@ -19,7 +19,7 @@ export const TIPOS_SEM_PRE_PRODUCAO = ["MATERIAIS", "PÓS - PRODUÇÃO", "POS - 
 // Conta a quantidade TOTAL do pedido (um pedido parcial com pouco saldo
 // pendente continua sendo de produção). Pedido sem quantidade informada
 // (lista de Variantes sem qtd) entra, porque não dá para julgar.
-export const PEDIDO_MIN_PECAS = 30;
+export const PEDIDO_MIN_PECAS = 20;
 export const ehPedidoDeProducao = (p: PedidoListaPP) => !p.qtd || p.qtd >= PEDIDO_MIN_PECAS;
 
 // Junta as duas fontes pelo número do pedido (o Linx manda na data e nas
