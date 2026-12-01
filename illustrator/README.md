@@ -15,6 +15,13 @@ da prancheta** decide em qual campo da ficha a imagem entra.
 
 ## Instalar numa máquina
 
+**Jeito fácil:** ponha o `plm-config.json` (o mesmo que o instalador grava na
+pasta de Scripts do Illustrator) junto destes arquivos e dê dois cliques em
+`INSTALAR.bat`. Ele pede a permissão de Administrador sozinho e não pergunta
+nada. Para atualizar quem já tem o script instalado, é o mesmo passo.
+
+**Pelo PowerShell:**
+
 1. Copie esta pasta para a máquina (pen drive, rede, OneDrive — tanto faz).
 2. Abra o **PowerShell como Administrador** na pasta e rode:
 
