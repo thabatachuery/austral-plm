@@ -113,7 +113,10 @@ function Salvar-RefreshToken([string]$token) {
 function Ler-RefreshToken {
   if (-not (Test-Path -LiteralPath $ARQUIVO_TOKEN)) { return $null }
   try {
-    $seguro = Get-Content -LiteralPath $ARQUIVO_TOKEN -Raw | ConvertTo-SecureString
+    # Trim: o Set-Content grava uma quebra de linha no fim e o -Raw a devolve;
+    # com ela o ConvertTo-SecureString falha, a sessão parecia não existir e
+    # o script pedia a senha toda vez.
+    $seguro = (Get-Content -LiteralPath $ARQUIVO_TOKEN -Raw).Trim() | ConvertTo-SecureString
     return [Runtime.InteropServices.Marshal]::PtrToStringAuto(
       [Runtime.InteropServices.Marshal]::SecureStringToBSTR($seguro))
   } catch { return $null }
