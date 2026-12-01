@@ -535,6 +535,16 @@ setTecidoCompMap(map);
   const temporadaDe = (item: any) => (temporadasPorRef[item.ref] || []).filter(t => t !== item.colecao).join(" · ");
   const comoImpresso = (item: any) => ({ ...item, composicao: tecidoCompMap[item.tecido] || item.composicao || "", _temporada: temporadaDe(item) });
   const situacao = (item: any) => situacaoImpressao(comoImpresso(item), variantes[item.ref] || []);
+  // O que aparece na etiqueta: com coleção filtrada, só as temporadas do filtro
+  // ("CLÁSSICOS | VERÃO 28"). A assinatura de impressa/alterada continua com
+  // todas, para não mudar de estado conforme o filtro.
+  const naEtiqueta = (item: any) => {
+    const it = comoImpresso(item);
+    const filtro = filters.colecao || [];
+    if (filtro.length === 0) return it;
+    const temps = (temporadasPorRef[item.ref] || []).filter(t => t !== item.colecao && filtro.includes(t));
+    return temps.length ? { ...it, _temporada: temps.join(" · ") } : it;
+  };
 
   // Filtros de custo (mesmos de Preços): status de preço/compras e colunas de preço preenchidas ou vazias.
   const filtrosCusto = useMemo(() => filtrosDeCusto(rows), [rows]);
@@ -768,7 +778,7 @@ setTecidoCompMap(map);
                     const rot = st === "impressa" ? `Impressa ${fmtDataCurta(item.etiqueta_impressa_em)}` : st === "alterada" ? `Alterada · impressa ${fmtDataCurta(item.etiqueta_impressa_em)}` : "Pendente";
                     return <div style={{ position: "absolute", top: -9, left: 10, zIndex: 3, fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: cor.bg, color: cor.fg, boxShadow: "0 1px 3px rgba(0,0,0,0.12)" }}>{rot}</div>;
                   })()}
-                  <Etiqueta item={comoImpresso(item)} cores={variantes[item.ref] || []} />
+                  <Etiqueta item={naEtiqueta(item)} cores={variantes[item.ref] || []} />
                 </div>
               );
             })}
@@ -784,7 +794,7 @@ setTecidoCompMap(map);
             toGenerate.forEach(item => {
               const qty = getQty(item.ref);
               for (let i = 0; i < qty; i++)
-                expanded.push(comoImpresso(item));
+                expanded.push(naEtiqueta(item));
             });
             return Array.from({ length: Math.ceil(expanded.length / 10) }, (_, si) => {
               const page = expanded.slice(si * 10, si * 10 + 10);
