@@ -338,13 +338,31 @@ const MEDIDAS: [string, string][] = [
   ["ENTREPERNAS", "INSEAM"],
   ["COXA", "THIGH"],
   ["JOELHO A 31 CM DO GANCHO", "KNEE AT 31 CM FROM CROTCH"],
+  ["COMPRIMENTO TOTAL FRENTE", "FRONT TOTAL LENGTH"],
+  ["COMPRIMENTO", "LENGTH"],
+  ["LARGURA", "WIDTH"],
+  ["CAVA FRENTE", "FRONT ARMHOLE"],
+  ["CAVA COSTAS", "BACK ARMHOLE"],
+  ["CONTORNO DO DECOTE", "NECK CIRCUMFERENCE"],
+  ["CIRCUNFERENCIA DA GOLA", "COLLAR CIRCUMFERENCE"],
+  ["ABERTURA DA BARRA RETA", "STRAIGHT HEM OPENING"],
+  ["BAINHA", "HEM"],
+  ["PROFUNDIDADE DO DECOTE FRENTE", "FRONT NECK DROP"],
+  ["ABERTURA DO DECOTE CARECA", "CREW NECK WIDTH"],
+  ["PROFUNDIDADO DO DECOTE COM CAPUZ", "NECK DROP W/ HOOD"], // erro de digitação em tabela antiga
+  ["TAM ÚNICO", "ONE SIZE"],
 ];
 
 // A busca ignora acento, caixa e pontuação: o mesmo ponto aparece cadastrado
 // como "COMPRIMENTO TOTAL(HPS)" e "Comprimento Total (HPS)" em tabelas
 // diferentes, e as duas formas têm de cair na mesma tradução.
+// Também tira as preposições e lê "C/" e "S/" como "COM" e "SEM": "GANCHO
+// DIANTEIRO C/ CÓS", "ABERTURA DECOTE C/ CAPUZ" e "ABERTURA DO DECOTE COM
+// CAPUZ" são o mesmo ponto escrito de jeitos diferentes.
 const chaveMedida = (d: string) =>
-  String(d ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  String(d ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase()
+    .replace(/\bC\//g, " COM ").replace(/\bS\//g, " SEM ")
+    .split(/[^A-Z0-9]+/).filter(p => p && !["DO", "DA", "DE", "DOS", "DAS"].includes(p)).join("");
 
 const MEDIDAS_EN = new Map(MEDIDAS.map(([pt, en]) => [chaveMedida(pt), en]));
 
