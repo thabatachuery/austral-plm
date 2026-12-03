@@ -6,9 +6,13 @@ import { uploadImage, uploadArquivo, deleteImage } from "@/lib/storage";
 import { subscribeRealtime } from "@/lib/realtime";
 import MultiSelect from "@/components/ui/MultiSelect";
 import { useColunas } from "@/components/ui/ColunasMenu";
+import BulkEditBar, { type BulkField } from "@/components/ui/BulkEditBar";
 
 // Colunas que dá para esconder nas planilhas de aviamentos e tecidos
 const COLS_AV=[{key:"foto",label:"Foto"},{key:"cod",label:"Nosso cód."},{key:"nome",label:"Nome"},{key:"fornecedor",label:"Fornecedor"},{key:"codigo_fornecedor",label:"Cód. fornecedor"},{key:"cores",label:"Cores disponíveis"},{key:"localizacao",label:"Localização padrão"},{key:"unidade",label:"Unidade"},{key:"preco",label:"Preço (R$)"}];
+// Campos que dá para alterar em massa (fora: código/nome, fotos, PDF e listas de cores)
+const BULK_AV:BulkField[]=[{key:"fornecedor",label:"Fornecedor",type:"text"},{key:"localizacao_padrao",label:"Localização padrão",type:"text"},{key:"unidade",label:"Unidade",type:"text"},{key:"preco",label:"Preço (R$)",type:"number"}];
+const BULK_TEC:BulkField[]=[{key:"forn",label:"Fornecedor",type:"text"},{key:"comp",label:"Composição",type:"text"},{key:"preco",label:"Preço",type:"number"},{key:"oz",label:"OZ (recalcula a gramatura)",type:"number"},{key:"gramatura",label:"Gram. (g/m²)",type:"number"},{key:"largura",label:"Largura (m)",type:"number"},{key:"enc_largura",label:"Enc. larg./trama (%)",type:"number"},{key:"enc_altura",label:"Enc. alt./urdume (%)",type:"number"},{key:"rendimento",label:"Rend. (m/kg)",type:"number"}];
 const COLS_TEC=[{key:"foto",label:"Foto"},{key:"nome",label:"Nome"},{key:"forn",label:"Fornecedor"},{key:"comp",label:"Composição"},{key:"preco",label:"Preço"},{key:"oz",label:"OZ"},{key:"gramatura",label:"Gram. (g/m²)"},{key:"largura",label:"Largura (m)"},{key:"enc_largura",label:"Enc. larg./trama (%)"},{key:"enc_altura",label:"Enc. alt./urdume (%)"},{key:"rendimento",label:"Rend. (m/kg)"},{key:"ficha",label:"Ficha"}];
 
 const TABS=[{k:"grupo",l:"Grupo"},{k:"subgrupo",l:"Subgrupo"},{k:"categoria",l:"Categoria"},{k:"subcategoria",l:"Subcategoria"},{k:"linha",l:"Linha"},{k:"grade",l:"Grade"},{k:"operacao",l:"Operação"},{k:"tipo",l:"Tipo"},{k:"fornecedor",l:"Fornecedor"},{k:"drop",l:"Drop"},{k:"colecao",l:"Coleção"},{k:"status",l:"Status"},{k:"piloto_most",l:"Piloto / mostr."},{k:"estilista",l:"Estilista"},{k:"cor",l:"Cores"},{k:"tingimento",l:"Tipo de Tingimento"},{k:"aviamento",l:"Aviamentos"},{k:"tecido",l:"Tecidos"}];
@@ -58,6 +62,9 @@ export default function CadView(){
   // Menu "Colunas" (chamado sempre, fora das abas, por ser hook)
   const colAv=useColunas("plm_cols_cad_aviamentos",COLS_AV,["cod","nome"]);
   const colTec=useColunas("plm_cols_cad_tecidos",COLS_TEC,["nome"]);
+  // Linhas marcadas para alterar em massa (aviamentos por cod, tecidos por nome)
+  const [selAv,setSelAv]=useState<Set<string>>(new Set());
+  const [selTec,setSelTec]=useState<Set<string>>(new Set());
 
   useEffect(()=>{loadAll();},[]);
 
@@ -191,6 +198,25 @@ export default function CadView(){
     setTecImgUploading(null);setTecImgTarget(null);
     if(tecImgRef.current)tecImgRef.current.value="";
   };
+  // Alteração em massa dos tecidos: OZ leva junto a gramatura calculada, como na célula
+  const bulkTec=async(campo:BulkField,valor:string|number|null)=>{
+    const nomes=tecidos.filter((t:any)=>selTec.has(t.nome)).map((t:any)=>t.nome as string);
+    if(!nomes.length)return;
+    let patch:Record<string,any>;
+    if(campo.key==="oz"){const v=valor??"";const g=ozParaGramatura(v);patch=g!==null?{oz:v,gramatura:g}:{oz:v};}
+    else if(campo.key==="preco")patch={preco:typeof valor==="number"?valor:0};
+    else if(campo.type==="text")patch={[campo.key]:String(valor??"").trim().toUpperCase()};
+    else patch={[campo.key]:valor??""};
+    setTecidos(p=>p.map(t=>selTec.has(t.nome)?{...t,...patch}:t));
+    const erros:string[]=[];
+    for(let i=0;i<nomes.length;i+=6){
+      const lote=await Promise.all(nomes.slice(i,i+6).map(nome=>updateTecido(nome,patch).then(err=>err?`${nome}: ${err}`:null,(e:any)=>`${nome}: ${e?.message||e}`)));
+      lote.forEach(e=>{if(e)erros.push(e);});
+    }
+    const ok=nomes.length-erros.length;
+    if(erros.length){setImportMsg({tipo:"erro",texto:`${campo.label}: ${ok} de ${nomes.length} salvos. Falhou — ${erros.slice(0,3).join(" · ")}${erros.length>3?"…":""}`});await fetchTecidos().then(setTecidos);}
+    else{setImportMsg({tipo:"ok",texto:`${campo.label} alterado em ${ok} tecido${ok!==1?"s":""}`});setSelTec(new Set());}
+  };
   const remTecImg=async(nome:string,url:string)=>{await deleteImage(url);await saveTec(nome,{imagem:""});};
 
   // ── Ficha técnica do tecido em PDF ──
@@ -243,6 +269,21 @@ export default function CadView(){
   const handleNewAvImg=async(e:React.ChangeEvent<HTMLInputElement>)=>{const file=e.target.files?.[0];if(!file)return;const cod=ac.trim().toUpperCase();if(!cod){alert("Digite o código do aviamento antes de adicionar a foto.");if(newAvImgRef.current)newAvImgRef.current.value="";return;}setNewAvImgUp(true);const url=await uploadImage(file,`aviamentos/${cod}`);if(url)setNewAvImg(url);setNewAvImgUp(false);if(newAvImgRef.current)newAvImgRef.current.value="";};
   const remAv=async(cod:string)=>{const av=aviamentos.find((a:any)=>a.cod===cod);if(av?.imagem)await deleteImage(av.imagem);await removeAviamento(cod);setAviamentos(p=>p.filter(a=>a.cod!==cod));};
   const saveAv=async(cod:string,data:Record<string,any>)=>{await updateAviamento(cod,data);setAviamentos(p=>p.map((a:any)=>a.cod===cod?{...a,...data}:a));};
+  // Alteração em massa: mesmo valor nas linhas marcadas, em lotes de 6 (mesma regra da célula)
+  const bulkAv=async(campo:BulkField,valor:string|number|null)=>{
+    const cods=aviamentos.filter((a:any)=>selAv.has(a.cod)).map((a:any)=>a.cod as string);
+    if(!cods.length)return;
+    // Preço vazio vira 0 (como na célula); textos em maiúsculas
+    const v=campo.key==="preco"?(typeof valor==="number"?valor:0):String(valor??"").trim().toUpperCase();
+    const erros:string[]=[];
+    for(let i=0;i<cods.length;i+=6){
+      const lote=await Promise.all(cods.slice(i,i+6).map(cod=>saveAv(cod,{[campo.key]:v}).then(()=>null,(e:any)=>`${cod}: ${e?.message||e}`)));
+      lote.forEach(e=>{if(e)erros.push(e);});
+    }
+    const ok=cods.length-erros.length;
+    if(erros.length){setImportMsg({tipo:"erro",texto:`${campo.label}: ${ok} de ${cods.length} salvos. Falhou — ${erros.slice(0,3).join(" · ")}${erros.length>3?"…":""}`});await fetchAviamentos().then(setAviamentos);}
+    else{setImportMsg({tipo:"ok",texto:`${campo.label} alterado em ${ok} aviamento${ok!==1?"s":""}`});setSelAv(new Set());}
+  };
   const triggerAvImg=(cod:string)=>{setAvImgTarget(cod);avImgRef.current?.click();};
   const handleAvImg=async(e:React.ChangeEvent<HTMLInputElement>)=>{const file=e.target.files?.[0];if(!file||!avImgTarget)return;setAvImgUploading(avImgTarget);const url=await uploadImage(file,`aviamentos/${avImgTarget}`);if(url)await saveAv(avImgTarget,{imagem:url});setAvImgUploading(null);setAvImgTarget(null);if(avImgRef.current)avImgRef.current.value="";};
   const remAvImg=async(cod:string,url:string)=>{await deleteImage(url);await saveAv(cod,{imagem:""});};
@@ -300,7 +341,7 @@ export default function CadView(){
           <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--label-tertiary)] px-2 mb-2">Cadastros</div>
           <nav className="flex sm:flex-col gap-0.5 overflow-x-auto sm:overflow-x-visible sm:max-h-[calc(100vh-220px)] sm:overflow-y-auto">
             {TABS.map(t=>{const c=gc(t.k);const on=m===t.k;return(
-              <button key={t.k} onClick={()=>{setM(t.k);setSr("");setImportMsg(null);}} className={`flex justify-between items-center px-2.5 py-[7px] rounded-lg text-[13px] text-left transition-all whitespace-nowrap ${on?"font-semibold bg-[var(--system-blue)] text-white":"text-[var(--label-primary)] hover:bg-[var(--bg-secondary)]"}`}>
+              <button key={t.k} onClick={()=>{setM(t.k);setSr("");setImportMsg(null);setSelAv(new Set());setSelTec(new Set());}} className={`flex justify-between items-center px-2.5 py-[7px] rounded-lg text-[13px] text-left transition-all whitespace-nowrap ${on?"font-semibold bg-[var(--system-blue)] text-white":"text-[var(--label-primary)] hover:bg-[var(--bg-secondary)]"}`}>
                 <span>{t.l}</span>
                 <span className={`text-[11px] tabnum ml-2 ${on?"text-white/70":"text-[var(--label-tertiary)]"}`}>{c}</span>
               </button>
@@ -417,11 +458,14 @@ export default function CadView(){
                 <span><b className="tabnum text-[var(--label-primary)]">{fa.length}</b> de {aviamentos.length} aviamentos</span>
                 {(avFiltrosAtivos>0||sr)&&<button onClick={()=>{setAvFl({});setSr("");}} className="text-[var(--system-blue)] font-medium">Limpar filtros</button>}
               </div>
+              {selAv.size>0&&<BulkEditBar count={selAv.size} noun="aviamento" fields={BULK_AV} onApply={bulkAv} onCancel={()=>setSelAv(new Set())}/>}
               <div className="border border-[var(--separator)] rounded-xl overflow-auto max-h-[540px] overscroll-contain">
                 {avCoresOpen && <div className="fixed inset-0 z-40" onClick={() => setAvCoresOpen(null)} />}
                 <table className="plm-table"><thead><tr>
                   {/* Larguras mínimas: a tabela não espreme as colunas (cortava fornecedor e
                       código) — se não couber na tela, aparece a barra para rolar. */}
+                  {/* Marcar todos = só os aviamentos filtrados na tela */}
+                  <th style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label="Selecionar todos os aviamentos" checked={fa.length>0&&fa.every((a:any)=>selAv.has(a.cod))} onChange={()=>setSelAv(fa.length>0&&fa.every((a:any)=>selAv.has(a.cod))?new Set():new Set(fa.map((a:any)=>a.cod)))} style={{cursor:"pointer"}}/></th>
                   {colAv.visivel("foto")&&<th className="w-16 px-3 text-center">Foto</th>}
                   <th className="min-w-[110px]">Nosso cód.</th>
                   <th className="min-w-[200px]">Nome</th>
@@ -435,6 +479,7 @@ export default function CadView(){
                 </tr></thead>
                 <tbody>{fa.map((a:any)=>(
                   <tr key={a.cod}>
+                    <td style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label={`Selecionar aviamento ${a.cod}`} checked={selAv.has(a.cod)} onChange={()=>setSelAv(p=>{const n=new Set(p);if(n.has(a.cod))n.delete(a.cod);else n.add(a.cod);return n;})} style={{cursor:"pointer"}}/></td>
                     {/* ── Foto ── */}
                     {colAv.visivel("foto")&&<td className="text-center px-2 py-1.5">
                       {avImgUploading===a.cod
@@ -457,7 +502,7 @@ export default function CadView(){
                     </td>
                     {/* ── Fornecedor (editável) ── */}
                     {colAv.visivel("fornecedor")&&<td className="px-2 py-1">
-                      <input className="w-full text-[12px] border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.fornecedor} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.fornecedor)saveAv(a.cod,{fornecedor:v});}}/>
+                      <input className="w-full text-[12px] border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" key={`forn-${a.cod}-${a.fornecedor??""}`} defaultValue={a.fornecedor} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.fornecedor)saveAv(a.cod,{fornecedor:v});}}/>
                     </td>}
                     {/* ── Cód. Fornecedor (editável) ── */}
                     {colAv.visivel("codigo_fornecedor")&&<td className="px-2 py-1">
@@ -506,18 +551,18 @@ export default function CadView(){
                     </td>}
                     {/* ── Localização (editável) ── */}
                     {colAv.visivel("localizacao")&&<td className="px-2 py-1">
-                      <input className="w-full text-[12px] border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.localizacao_padrao} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.localizacao_padrao)saveAv(a.cod,{localizacao_padrao:v});}}/>
+                      <input className="w-full text-[12px] border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" key={`loc-${a.cod}-${a.localizacao_padrao??""}`} defaultValue={a.localizacao_padrao} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.localizacao_padrao)saveAv(a.cod,{localizacao_padrao:v});}}/>
                     </td>}
                     {/* ── Unidade (editável) ── */}
                     {colAv.visivel("unidade")&&<td className="px-2 py-1">
-                      <input className="w-full text-[12px] text-center uppercase border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.unidade} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.unidade)saveAv(a.cod,{unidade:v});}}/>
+                      <input className="w-full text-[12px] text-center uppercase border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" key={`un-${a.cod}-${a.unidade??""}`} defaultValue={a.unidade} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.unidade)saveAv(a.cod,{unidade:v});}}/>
                     </td>}
                     {/* ── Preço (editável) ── */}
                     {colAv.visivel("preco")&&<td className="px-2 py-1">
                       {/* text + decimal: com type="number" a vírgula era rejeitada
                           e "12,50" virava 0. O replace cobre o parseFloat, que
                           pararia na vírgula. */}
-                      <input type="text" inputMode="decimal" className="w-full text-[13px] text-right tabnum border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.preco||""} placeholder="0,00" onBlur={e=>{const v=parseFloat(e.target.value.replace(",","."))||0;if(v!==a.preco)saveAv(a.cod,{preco:v});}}/>
+                      <input type="text" inputMode="decimal" className="w-full text-[13px] text-right tabnum border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" key={`preco-${a.cod}-${a.preco??""}`} defaultValue={a.preco||""} placeholder="0,00" onBlur={e=>{const v=parseFloat(e.target.value.replace(",","."))||0;if(v!==a.preco)saveAv(a.cod,{preco:v});}}/>
                     </td>}
                     {/* ── Excluir ── */}
                     <td className="text-center px-2">
@@ -583,8 +628,11 @@ export default function CadView(){
                 {colTec.menu}
               </div>
 
+              {selTec.size>0&&<BulkEditBar count={selTec.size} noun="tecido" fields={BULK_TEC} onApply={bulkTec} onCancel={()=>setSelTec(new Set())}/>}
               <div className="border border-[var(--separator)] rounded-xl overflow-hidden overflow-x-auto">
                 <table className="plm-table"><thead><tr>
+                  {/* Marcar todos = só os tecidos filtrados pela busca */}
+                  <th style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label="Selecionar todos os tecidos" checked={ft.length>0&&ft.every((t:any)=>selTec.has(t.nome))} onChange={()=>setSelTec(ft.length>0&&ft.every((t:any)=>selTec.has(t.nome))?new Set():new Set(ft.map((t:any)=>t.nome)))} style={{cursor:"pointer"}}/></th>
                   {colTec.visivel("foto")&&<th className="w-16 px-3 text-center">Foto</th>}
                   <th className="px-4">Nome</th>{colTec.visivel("forn")&&<th>Fornecedor</th>}{colTec.visivel("comp")&&<th>Composição</th>}
                   {colTec.visivel("preco")&&<th className="text-right">Preço</th>}
@@ -611,6 +659,7 @@ export default function CadView(){
                   );
                   return (
                   <tr key={t.nome||i}>
+                    <td style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label={`Selecionar tecido ${t.nome}`} checked={selTec.has(t.nome)} onChange={()=>setSelTec(p=>{const n=new Set(p);if(n.has(t.nome))n.delete(t.nome);else n.add(t.nome);return n;})} style={{cursor:"pointer"}}/></td>
                     {/* ── Foto ── */}
                     {colTec.visivel("foto")&&<td className="text-center px-2 py-1.5">
                       {tecImgUploading===t.nome

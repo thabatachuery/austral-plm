@@ -28,8 +28,8 @@ import FichaExportLote from "@/components/ficha/FichaExportLote";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
 import { STATUS_PRECO_OPTS, STATUS_PRECO_STYLE, PRICE_COLS, getPriceVal, casaFiltro, VAZIO, PREENCHIDO, VAZIA } from "@/lib/filtros-preco";
 import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
-import { useLines } from "@/lib/line-store";
-import { getLine, coresCanceladasNoLine, LINE_OPCOES, type LineNum } from "@/lib/line";
+import { useLines, mudarStatusLine, gravarLine } from "@/lib/line-store";
+import { getLine, coresCanceladasNoLine, planoObs, LINE_OPCOES, type LineNum } from "@/lib/line";
 
 // "2026-03-13" -> "13/03/26" (compacto para a lista de pedidos)
 function fmtDataBR(iso?: string): string {
@@ -447,15 +447,33 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   // célula (respeitando permissão e a aba). Referência fica de fora — é única.
   const bulkFields: BulkField[] = readOnly ? [] : (permPrefix === "compras_"
     ? [
-        ...COMPRAS_STATUS_COLS.filter(sc => isColVisible(sc.key) && canEdit(sc.key)).map(sc => ({ key: sc.key, label: sc.label, type: "select" as const, options: sc.opts })),
-        ...((isAdmin || perms["compras_precos"] === true) ? PRICE_COLS.filter(pc => !pc.computed && isColVisible(pc.key)).map(pc => ({ key: pc.key, label: pc.label, type: "number" as const })) : []),
+        // Todas as colunas editáveis, mesmo as ocultas no menu "Colunas".
+        ...COMPRAS_STATUS_COLS.filter(sc => canEdit(sc.key)).map(sc => ({ key: sc.key, label: sc.label, type: "select" as const, options: sc.opts })),
+        ...((isAdmin || perms["compras_precos"] === true) ? PRICE_COLS.filter(pc => !pc.computed).map(pc => ({ key: pc.key, label: pc.label, type: "number" as const })) : []),
       ]
     : COLS_TABELA
-        .filter(c => c.key !== "ref" && ["text", "number", "select"].includes(c.type) && isColVisible(c.key) && canEdit(c.key))
+        .filter(c => c.key !== "ref" && ["text", "number", "select"].includes(c.type) && !hiddenColumns.includes(c.key) && canEdit(c.key))
         .map(c => ({
           key: c.key, label: c.label, type: c.type as BulkField["type"],
           options: c.type === "select" ? (c.key === "status" && !(cad.status||[]).length ? [STATUS_ESTILO.DESENVOLVIMENTO, STATUS_ESTILO.MOSTARIO_LIBERADO, STATUS_ESTILO.PRODUCAO_LIBERADA, STATUS_ESTILO.CANCELADO] : (cad[c.cad!] || [])) : undefined,
-        })));
+        }))
+        .concat(canEditLine ? LINE_COLS.map(lc => ({ key: lc.key, label: lc.label, type: (lc.campo === "status" ? "select" : lc.campo === "data" ? "date" : "text") as BulkField["type"], options: lc.campo === "status" ? [...LINE_OPCOES] : undefined })) : []));
+
+  // LINE em massa: mesmo caminho da célula (data do dia, Status atual da ref
+  // quando cancela/volta, texto novo desmarca o "corrigido").
+  const updLine = async (id: number, key: string, valor: string | number | null): Promise<string | null> => {
+    const m = key.match(/^line([12])_(status|data|obs)$/);
+    if (!m) return "coluna desconhecida";
+    const n = Number(m[1]) as LineNum;
+    const row = rows.find((r: any) => r.id === id);
+    if (m[2] === "status") {
+      const r = await mudarStatusLine({ produtoId: id, cor: "", line: n, novo: String(valor ?? ""), statusProduto: row?.status || "" });
+      if (r.novoStatusProduto !== undefined) setRows((p: any[]) => p.map((x: any) => x.id === id ? { ...x, status: r.novoStatusProduto } : x));
+      return r.erro;
+    }
+    if (m[2] === "data") return gravarLine(id, "", n, { data: valor ? String(valor) : null });
+    return gravarLine(id, "", n, planoObs(getLine(lines, id, "", n), String(valor ?? "")));
+  };
 
   // Mesmo caminho da edição célula a célula (upd): alerta de SKU liberado,
   // tecido arrastando fornecedor/composição, fluxo do mostruário, desfazer se falhar.
@@ -464,7 +482,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     if (!ids.length) return;
     const erros: string[] = [];
     for (let i = 0; i < ids.length; i += 6) {
-      const lote = await Promise.all(ids.slice(i, i + 6).map((id: number) => upd(id, campo.key, valor, true)));
+      const lote = await Promise.all(ids.slice(i, i + 6).map((id: number) => campo.key.startsWith("line") ? updLine(id, campo.key, valor) : upd(id, campo.key, valor, true)));
       lote.forEach((e, j) => { if (e) erros.push(`${rows.find((r:any) => r.id === ids[i + j])?.ref || ids[i + j]}: ${e}`); });
     }
     const ok = ids.length - erros.length;

@@ -63,13 +63,17 @@ export default function LineFaixaFicha({ produtoId, lines, coresDaFicha, podeMar
                 <div className="text-[12px]"><span className="font-semibold text-[#A8221D]">Cores canceladas:</span> {b.canceladas.join(", ")}</div>
               )}
               {visiveis.map(o => (
-                <label key={`${o.reg.cor}`} className={`flex items-start gap-2 text-[12px] ${podeMarcar ? "cursor-pointer" : ""}`}>
-                  <input type="checkbox" checked={!!o.reg.obs_ok} disabled={!podeMarcar} onChange={e => marcar(o.reg, e.target.checked)} className="mt-0.5 w-4 h-4 shrink-0 accent-[#138350]" />
+                <div key={`${o.reg.cor}`} className="flex items-start gap-2 text-[12px]">
+                  <label className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold border ${podeMarcar ? "cursor-pointer" : ""}`}
+                    style={o.reg.obs_ok ? { background: "#138350", borderColor: "#138350", color: "#fff" } : { background: "var(--bg-primary)", borderColor: "var(--separator-opaque)", color: "var(--label-secondary)" }}>
+                    <input type="checkbox" checked={!!o.reg.obs_ok} disabled={!podeMarcar} onChange={e => marcar(o.reg, e.target.checked)} className="w-3.5 h-3.5 accent-[#138350]" />
+                    Corrigido
+                  </label>
                   <span className={o.reg.obs_ok ? "line-through text-[var(--label-tertiary)]" : ""}>
                     <span className="font-semibold">{o.rotulo}:</span> <span className="whitespace-pre-wrap">{o.reg.obs}</span>
                     {o.reg.obs_ok && o.reg.obs_ok_por && <span className="no-underline text-[11px]"> ({o.reg.obs_ok_por}{o.reg.obs_ok_em ? `, ${new Date(o.reg.obs_ok_em).toLocaleDateString("pt-BR")}` : ""})</span>}
                   </span>
-                </label>
+                </div>
               ))}
             </div>
           );

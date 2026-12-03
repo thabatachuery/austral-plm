@@ -18,8 +18,8 @@ import { nomeUsuario } from "@/lib/utils";
 import { STATUS_ESTILO } from "@/lib/constants";
 import { adicionarCorNaFicha, fetchCadastros, criarAlerta, fetchPantonesVariantes, salvarPantoneVariante, type PantoneVariante } from "@/lib/db";
 import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
-import { useLines } from "@/lib/line-store";
-import { getLine, LINE_OPCOES, type LineNum } from "@/lib/line";
+import { useLines, mudarStatusLine, gravarLine } from "@/lib/line-store";
+import { getLine, planoObs, LINE_OPCOES, type LineNum } from "@/lib/line";
 
 // Colunas ESTILO
 const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"_pantone",label:"Cód. forn. / Pantone",w:170},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200}];
@@ -332,17 +332,45 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   const sf2 = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
 
   // Alterar em massa: marca as cores e grava o mesmo pedido/qtd/entrega em todas.
-  const podeSelecionar = compras && canEditOrders;
+  // Compras: pedidos/qtd/entrega. Estilo: LINE de cada cor e Cód. forn. / Pantone.
+  const podeSelecionar = compras ? canEditOrders : !readOnly;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const toggleSelect = (vid: string) => setSelected(p => { const n = new Set(p); n.has(vid) ? n.delete(vid) : n.add(vid); return n; });
   const todosMarcados = filtered.length > 0 && filtered.every(r => selected.has(r._vid));
   const toggleSelectAll = () => setSelected(todosMarcados ? new Set() : new Set(filtered.map(r => r._vid)));
-  const bulkFields: BulkField[] = (COLS as any[]).filter(c => c.colType).map(c => ({ key: c.key, label: c.label, type: c.colType }));
+  // Sempre todas as colunas editáveis, mesmo as ocultas no menu "Colunas".
+  const bulkFields: BulkField[] = compras
+    ? (COLS_TODAS as any[]).filter(c => c.colType).map(c => ({ key: c.key, label: c.label, type: c.colType }))
+    : [
+        { key: "_pantone", label: "Cód. forn. / Pantone", type: "text" as const },
+        ...(canEditLine ? LINE_COLS.map(lc => ({ key: lc.key, label: lc.label, type: (lc.campo === "status" ? "select" : lc.campo === "data" ? "date" : "text") as BulkField["type"], options: lc.campo === "status" ? [...LINE_OPCOES] : undefined })) : []),
+      ];
+  // Grava um campo de UMA variante (Estilo), pelo mesmo caminho da célula.
+  const updVarEstilo = async (r: any, key: string, valor: string | number | null): Promise<string | null> => {
+    if (r.cor === "—") return "referência sem cor";
+    if (key === "_pantone") {
+      const achado = pantoneDe(r);
+      if (!achado) return "cor fora do Tec.01 da ficha";
+      const novo = String(valor ?? "").trim();
+      const err = await salvarPantoneVariante(achado.p.fichaId, achado.p.varKey, novo);
+      if (!err) setPantMap(m => ({ ...m, [achado.chave]: { ...achado.p, valor: novo } }));
+      return err;
+    }
+    const m = key.match(/^line([12])_(status|data|obs)$/);
+    if (!m) return "coluna desconhecida";
+    const n = Number(m[1]) as LineNum;
+    if (m[2] === "status") return (await mudarStatusLine({ produtoId: r.id, cor: r.cor, line: n, novo: String(valor ?? ""), statusProduto: r.status || "" })).erro;
+    if (m[2] === "data") return gravarLine(r.id, r.cor, n, { data: valor ? String(valor) : null });
+    return gravarLine(r.id, r.cor, n, planoObs(getLine(lines, r.id, r.cor, n), String(valor ?? "")));
+  };
   const handleBulkEdit = async (campo: BulkField, valor: string | number | null) => {
     const alvo = vr.filter(r => selected.has(r._vid));
     const erros: string[] = [];
-    for (let i = 0; i < alvo.length; i += 6) {
-      const lote = await Promise.all(alvo.slice(i, i + 6).map(r => updOrder(r, campo.key, valor, true)));
+    // Pantone: várias cores da mesma ficha gravam no mesmo JSON — uma de cada
+    // vez, senão uma gravação apaga a outra.
+    const passo = campo.key === "_pantone" ? 1 : 6;
+    for (let i = 0; i < alvo.length; i += passo) {
+      const lote = await Promise.all(alvo.slice(i, i + passo).map(r => compras ? updOrder(r, campo.key, valor, true) : updVarEstilo(r, campo.key, valor)));
       lote.forEach((e, j) => { if (e) erros.push(`${alvo[i + j].ref} ${alvo[i + j].cor}: ${e}`); });
     }
     const ok = alvo.length - erros.length;
