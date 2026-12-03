@@ -1,5 +1,5 @@
 "use client";
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useLayoutEffect } from "react";
 import { COR_PALETTE } from "@/lib/cor-palette";
 import InlineCell from "@/components/ui/InlineCell";
 import StatusPill from "@/components/ui/StatusPill";
@@ -336,6 +336,30 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       : <LineObsCell {...base} titulo={`${r.ref} — ${r.cor}${r._temporada ? ` (${r._temporada})` : ""}`} />;
     return <td key={lc.key} style={tdLineStyle(lc.line, lc.width, i === 0 || LINE_COLS[i - 1].line !== lc.line)}>{cel}</td>;
   });
+  // Ficha e Referência (e a caixinha de marcar) ficam presas à esquerda ao
+  // rolar para o lado, como no Desenvolvimento. O deslocamento da Referência
+  // depende da largura real das anteriores, então é medido no cabeçalho.
+  const thCheckRef = useRef<HTMLTableCellElement>(null);
+  const thFichaRef = useRef<HTMLTableCellElement>(null);
+  const [stickyLeft, setStickyLeft] = useState({ _ficha: 0, ref: 0 });
+  useLayoutEffect(() => {
+    const medir = () => {
+      const wCheck = thCheckRef.current?.getBoundingClientRect().width ?? 0;
+      const wFicha = thFichaRef.current?.getBoundingClientRect().width ?? 0;
+      setStickyLeft(p => (p._ficha === wCheck && p.ref === wCheck + wFicha ? p : { _ficha: wCheck, ref: wCheck + wFicha }));
+    };
+    medir();
+    const ro = new ResizeObserver(medir);
+    if (thCheckRef.current) ro.observe(thCheckRef.current);
+    if (thFichaRef.current) ro.observe(thFichaRef.current);
+    return () => ro.disconnect();
+  });
+  const stickyStyle = (key: string, head: boolean, marcado = false): React.CSSProperties => {
+    if (key !== "_ficha" && key !== "ref") return {};
+    return { position: "sticky", left: stickyLeft[key as "_ficha" | "ref"], zIndex: head ? 5 : 2,
+      background: head ? "var(--bg-secondary)" : marcado ? "#EDF4FF" : "var(--bg-primary)",
+      ...(key === "ref" ? { boxShadow: "2px 0 4px rgba(0,0,0,0.06)" } : {}) };
+  };
   const coresFiltradas = addCor ? corOpts.filter(c => c.toLowerCase().includes(addCor.busca.trim().toLowerCase())) : [];
 
   return (
@@ -356,11 +380,11 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
 
       <div className="flex items-baseline gap-3 mb-4"><span className="text-[28px] font-bold tabnum tracking-[-0.03em]">{filtered.length}</span><span className="text-[14px] text-[var(--label-secondary)]">variante{filtered.length!==1&&"s"}</span>{(ac>0||colecoesAtivas.length>0)&&<span className="text-[12px] text-[var(--label-tertiary)]">de {vr.length}</span>}<span className="text-[11px] text-[var(--label-quaternary)] ml-auto">Cores cadastradas na ficha técnica{compras&&ocultasCanceladas>0?` · ${ocultasCanceladas} cancelada${ocultasCanceladas>1?"s":""} no LINE fora da lista`:""}</span>{compras&&canEditOrders&&(<button onClick={atualizarDoLinx} disabled={linxBusy} title="Puxa do Linx a quantidade, o número do pedido e a data de entrega de cada cor. Pedido entregue: qtd 0, pedido e data em branco. Também roda sozinho todo dia de manhã." className="apple-btn-secondary text-[12px] py-1.5 px-3 self-center disabled:opacity-50">{linxBusy?"Atualizando…":"↻ Atualizar do Linx"}</button>)}</div>
 
-      <ScrollTable><table className="plm-table" style={{width:"max-content",minWidth:"100%"}}><thead><tr>{podeSelecionar&&<th style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label="Selecionar todas" checked={todosMarcados} onChange={toggleSelectAll} style={{cursor:"pointer"}}/></th>}{COLS.flatMap(c=>{
+      <ScrollTable><table className="plm-table" style={{width:"max-content",minWidth:"100%"}}><thead><tr>{podeSelecionar&&<th ref={thCheckRef} style={{width:36,padding:"0 8px",position:"sticky",left:0,zIndex:5,background:"var(--bg-secondary)"}}><input type="checkbox" aria-label="Selecionar todas" checked={todosMarcados} onChange={toggleSelectAll} style={{cursor:"pointer"}}/></th>}{COLS.flatMap(c=>{
         const sortable = c.key !== "_ficha";
         const isActive = sort?.key === c.key;
         const th = (
-          <th key={c.key} style={{width:c.w,minWidth:c.w}}>
+          <th key={c.key} ref={c.key==="_ficha"?thFichaRef:undefined} style={{width:c.w,minWidth:c.w,...stickyStyle(c.key,true)}}>
             {sortable ? (
               <button onClick={() => toggleSort(c.key)} className={`inline-flex items-center gap-1 select-none cursor-pointer hover:text-[var(--label-primary)] transition-colors ${isActive ? "text-[var(--system-blue)]" : ""}`}>
                 <span>{c.label}</span>
@@ -373,7 +397,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
         );
         return c.key === "status" ? [th, ...lineThs()] : [th];
       })}</tr></thead><tbody>
-        {filtered.map((r:any)=>(<tr key={r._vid} style={selected.has(r._vid)?{background:"rgba(0,122,255,0.06)"}:{}}>{podeSelecionar&&<td style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label={`Selecionar ${r.ref} ${r.cor}`} checked={selected.has(r._vid)} onChange={()=>toggleSelect(r._vid)} style={{cursor:"pointer"}}/></td>}{COLS.flatMap((c:any)=>[(<td key={c.key} style={{width:c.w,minWidth:c.w,textAlign:c.colType==="number"?"right":"left"}}>
+        {filtered.map((r:any)=>(<tr key={r._vid} style={selected.has(r._vid)?{background:"rgba(0,122,255,0.06)"}:{}}>{podeSelecionar&&<td style={{width:36,padding:"0 8px",position:"sticky",left:0,zIndex:2,background:"var(--bg-primary)"}}><input type="checkbox" aria-label={`Selecionar ${r.ref} ${r.cor}`} checked={selected.has(r._vid)} onChange={()=>toggleSelect(r._vid)} style={{cursor:"pointer"}}/></td>}{COLS.flatMap((c:any)=>[(<td key={c.key} style={{width:c.w,minWidth:c.w,textAlign:c.colType==="number"?"right":"left",...stickyStyle(c.key,false,selected.has(r._vid))}}>
           {c.key==="_ficha"
             ?<div style={{display:"flex",gap:4}}><button onClick={()=>onOpenFicha(r)} className="apple-btn-secondary text-[12px] py-1 px-3">Abrir</button>{podeAddCor&&<button onClick={()=>setAddCor({row:r,cor:"",busca:"",salvando:false})} title={`Adicionar cor em ${r.ref}${r._temporada?` (${r._temporada})`:""} sem abrir a ficha`} className="apple-btn-secondary text-[12px] py-1 px-2 whitespace-nowrap">+ Cor</button>}</div>
           :c.key==="status"&&r.status
