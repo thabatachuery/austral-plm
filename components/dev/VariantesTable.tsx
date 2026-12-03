@@ -15,19 +15,20 @@ import { casaFiltro, VAZIO } from "@/lib/filtros-preco";
 import { useAuth } from "@/lib/auth-context";
 import { nomeUsuario } from "@/lib/utils";
 import { STATUS_ESTILO } from "@/lib/constants";
-import { adicionarCorNaFicha, fetchCadastros, criarAlerta } from "@/lib/db";
+import { adicionarCorNaFicha, fetchCadastros, criarAlerta, fetchPantonesVariantes, salvarPantoneVariante, type PantoneVariante } from "@/lib/db";
 import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
 import { useLines } from "@/lib/line-store";
 import { getLine, LINE_OPCOES, type LineNum } from "@/lib/line";
 
 // Colunas ESTILO
-const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200}];
+const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"_pantone",label:"Cód. forn. / Pantone",w:170},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200}];
 // Colunas COMPRAS
 const VC_COMPRAS=[
   {key:"_ficha",        label:"Ficha",           w:70 },
   {key:"ref",           label:"Referência",     w:120},
   {key:"desc",          label:"Descrição",       w:260},
   {key:"cor",           label:"Cor",             w:180},
+  {key:"_pantone",      label:"Cód. forn. / Pantone", w:170},
   {key:"colecao",       label:"Coleção",         w:140},
   {key:"qtd_compra1",   label:"Qtd. Compra 1",  w:115, colType:"number"},
   {key:"pedido1",       label:"Pedido 1",        w:120, colType:"text"  },
@@ -90,6 +91,33 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   }, [compras]);
 
   const { error: showError, success: showSuccess, Container: ToastContainer } = useToast();
+
+  // ── Cód. fornecedor / Pantone: o mesmo campo PANTONE / CÓDIGO do Tec.01 na
+  // ficha. Lê e grava lá, então ficha, lista e PDF mostram sempre o mesmo.
+  const [pantMap, setPantMap] = useState<Record<string, PantoneVariante>>({});
+  useEffect(() => {
+    let vivo = true;
+    fetchPantonesVariantes().then(m => { if (vivo) setPantMap(m); }).catch(e => console.error("pantones:", e));
+    return () => { vivo = false; };
+  }, [variantes, variantesPorColecao]);
+  const pantoneDe = (r: any): { chave: string; p: PantoneVariante } | null => {
+    if (!r.cor || r.cor === "—") return null;
+    const k = `${r.ref}|${r._temporada || ""}|${r.cor}`;
+    if (pantMap[k]) return { chave: k, p: pantMap[k] };
+    // Ref que deixou de ser clássico: a ficha está salva com temporada.
+    const alt = Object.keys(pantMap).find(x => x.startsWith(`${r.ref}|`) && x.endsWith(`|${r.cor}`));
+    return alt ? { chave: alt, p: pantMap[alt] } : null;
+  };
+  const salvarPantone = async (r: any, valor: string) => {
+    const achado = pantoneDe(r);
+    if (!achado) { showError("Esta cor não está no Tec.01 da ficha."); return; }
+    const antes = achado.p.valor;
+    const novo = String(valor ?? "").trim();
+    if (novo === antes) return;
+    setPantMap(m => ({ ...m, [achado.chave]: { ...achado.p, valor: novo } }));
+    const err = await salvarPantoneVariante(achado.p.fichaId, achado.p.varKey, novo);
+    if (err) { showError(`Erro ao salvar o código: ${err}`); setPantMap(m => ({ ...m, [achado.chave]: { ...achado.p, valor: antes } })); }
+  };
 
   // ── LINE por cor e botão "+ Cor" (só no Estilo) ──────────────────────
   const { user } = useAuth();
@@ -256,7 +284,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     // LINE da cor; sem LINE próprio, a cor segue o da referência (é esse o
     // valor que filtra e ordena).
     return o.map(r => {
-      const x: any = { ...r };
+      const x: any = { ...r, _pantone: pantoneDe(r)?.p.valor || "" };
       ([1, 2] as LineNum[]).forEach(n => {
         const proprio = r.cor !== "—" ? getLine(lines, r.id, r.cor, n) : undefined;
         const daRef = getLine(lines, r.id, "", n);
@@ -266,7 +294,8 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       });
       return x;
     });
-  }, [rows, variantes, variantesPorColecao, vcMap, lines]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, variantes, variantesPorColecao, vcMap, lines, pantMap]);
 
   const colecoesVar = useMemo(() => Array.from(new Set(vr.map((r: any) => r.colecao).filter(Boolean))).sort((a: any, b: any) => String(b).localeCompare(String(a), "pt-BR", { numeric: true })) as string[], [vr]);
   // Compra x Variante: cor cancelada no LINE não se compra. Vale o LINE mais
@@ -281,7 +310,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       if (!v.length) return;
       r = r.filter(x => casaFiltro(x, k, v));
     });
-    if(q){ const s=q.toLowerCase(); r=r.filter(x=>(x.ref+x.desc+x.cor+x.tecido+x.composicao+x.fornecedor).toLowerCase().includes(s)); }
+    if(q){ const s=q.toLowerCase(); r=r.filter(x=>(x.ref+x.desc+x.cor+x._pantone+x.tecido+x.composicao+x.fornecedor).toLowerCase().includes(s)); }
     if (sort) {
       r = [...r].sort((a, b) => {
         const av = a[sort.key] ?? "", bv = b[sort.key] ?? "";
@@ -404,6 +433,10 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
             ?<StatusPill status={r.status} />
           :c.key==="status_compras"
             ?(() => { const s=r.status_compras||""; const st=SC_STYLE[s]; return s?<span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap" style={st?{background:st.bg,color:st.color}:{background:"var(--bg-secondary)",color:"var(--label-tertiary)"}}>{s}</span>:<span className="text-[var(--label-quaternary)] text-[13px] px-2.5">—</span>; })()
+          :c.key==="_pantone"
+            ?(podeAddCor&&pantoneDe(r)
+              ?<InlineCell value={r._pantone||""} type="text" onChange={v=>salvarPantone(r,String(v??""))}/>
+              :<span className={`text-[13px] px-2.5 py-1.5 block font-mono ${r._pantone?"":"text-[var(--label-quaternary)]"}`}>{r._pantone||"—"}</span>)
           :c.key==="cor"&&r.cor!=="—"
             ?(() => { const pal = COR_PALETTE[r.cor]; return <span className="inline-flex items-center gap-2 px-2.5 py-1 text-[13px] font-medium text-[var(--label-primary)]"><span style={{ width: 11, height: 11, borderRadius: "50%", flexShrink: 0, background: pal ? pal.bg : "var(--bg-tertiary)", border: "1px solid rgba(0,0,0,0.18)" }} />{r.cor}</span>; })()
           :c.colType

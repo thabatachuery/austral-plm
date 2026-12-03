@@ -1127,6 +1127,41 @@ export async function adicionarCorNaFicha(ref: string, cor: string, temporada?: 
   return { erro: null, coresAntes, coresDepois: cores.filter(Boolean) };
 }
 
+// Cód. fornecedor / Pantone de cada variante, o mesmo campo "PANTONE /
+// CÓDIGO" do Tec.01 na ficha (fichas_tecnicas.pantones.var01…var06, na
+// posição da cor no Tec.01). Chave: `${ref}|${temporada ou ""}|${cor}`.
+export type PantoneVariante = { fichaId: number; varKey: string; valor: string };
+const VAR_KEYS = ["var01", "var02", "var03", "var04", "var05", "var06"];
+
+export async function fetchPantonesVariantes(): Promise<Record<string, PantoneVariante>> {
+  const [fichas, tecs] = await Promise.all([
+    selectAll((de, ate) => sb().from("fichas_tecnicas").select("id, produto_ref, colecao, pantones").order("id").range(de, ate), "fetchPantonesVariantes/fichas"),
+    selectAll((de, ate) => sb().from("ficha_tecidos").select("ficha_id, cores").order("id").range(de, ate), "fetchPantonesVariantes/tecidos"),
+  ]);
+  const principal = soTecidoPrincipal(tecs as any[]);
+  const coresPorFicha: Record<number, string[]> = {};
+  principal.forEach((t: any) => { coresPorFicha[Number(t.ficha_id)] = t.cores || []; });
+  const out: Record<string, PantoneVariante> = {};
+  // Fichas mais novas por último: em duplicata vale a mais recente.
+  fichas.forEach((f: any) => {
+    const cores = coresPorFicha[f.id] || [];
+    cores.forEach((cor: string, i: number) => {
+      if (!cor || i > 5) return;
+      out[`${f.produto_ref}|${f.colecao || ""}|${cor}`] = { fichaId: f.id, varKey: VAR_KEYS[i], valor: String(f.pantones?.[VAR_KEYS[i]] || "") };
+    });
+  });
+  return out;
+}
+
+/** Grava o código de uma variante direto na ficha (lê o JSON atual e troca só a chave). */
+export async function salvarPantoneVariante(fichaId: number, varKey: string, valor: string): Promise<string | null> {
+  const { data, error } = await sb().from("fichas_tecnicas").select("pantones").eq("id", fichaId).maybeSingle();
+  if (error) return error.message;
+  const pantones = { ...((data?.pantones as any) || {}), [varKey]: valor.trim() };
+  const { error: e2 } = await sb().from("fichas_tecnicas").update({ pantones }).eq("id", fichaId);
+  return e2 ? e2.message : null;
+}
+
 // Fetch season-specific variants for classic refs: ref -> colecao -> cores[]
 export async function fetchVariantesPorColecao(): Promise<Record<string, Record<string, string[]>>> {
   const tecidos = soTecidoPrincipal(await selectAll((de, ate) => sb().from("ficha_tecidos").select("ficha_id, cores, fichas_tecnicas!inner(produto_ref, colecao)").order("id").range(de, ate), "fetchVariantesPorColecao"));
