@@ -6,6 +6,7 @@ import StatusPill from "@/components/ui/StatusPill";
 import { updateProdutoField, fetchVarianteCompras, upsertVarianteCompra } from "@/lib/db";
 import { exportToExcel, fmtExcelDate } from "@/lib/export-excel";
 import ScrollTable from "@/components/ui/ScrollTable";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import MultiSelect, { comFiltro } from "@/components/ui/MultiSelect";
 import { useToast } from "@/components/ui/Toast";
 import BulkEditBar, { type BulkField } from "@/components/ui/BulkEditBar";
@@ -45,8 +46,9 @@ const COMPRA_FIELDS = new Set(["qtd_compra1","pedido1","data_entrega1","qtd_comp
 
 // Estilo: os mesmos filtros do Desenvolvimento, mais Cor, Coleção e os LINEs.
 const FC_DEV = COLUMNS.filter(c => (c.type === "select" && c.cad && c.key !== "colecao") || c.key === "forn_tecido");
-const FK=["cor","colecao",...FC_DEV.map(c=>c.key),"line1_status","line2_status"];
-const FK_COMPRAS=["grupo","status","status_compras","fornecedor","cor","colecao"];
+// Coleção fica na barra de botões do topo, como no Desenvolvimento.
+const FK=["cor",...FC_DEV.map(c=>c.key),"line1_status","line2_status"];
+const FK_COMPRAS=["grupo","status","status_compras","fornecedor","cor"];
 const FL:Record<string,string>={...Object.fromEntries(FC_DEV.map(c=>[c.key,c.label])),status:"Status",status_compras:"Status Compras",cor:"Cor",colecao:"Coleção",line1_status:"LINE 1",line2_status:"LINE 2"};
 const SP:Record<string,string>={"MOSTRUÁRIO LIBERADO":"pill-green","PRODUÇÃO LIBERADA":"pill-blue","DESENVOLVIMENTO":"pill-orange","REPILOTANDO PRODUÇÃO":"pill-orange","CANCELADO":"pill-red"};
 const SC_STYLE:Record<string,{bg:string;color:string}>={
@@ -190,6 +192,14 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   const [sf,setSf]=useState(false);
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
   const ac=Object.values(fl).filter(v=>v.length).length;
+  // Coleções marcadas na barra do topo. Na variante, a coleção do clássico é a
+  // temporada da ficha onde a cor está — então filtra pela coleção da linha.
+  const colStorageKey = `plm_var_colecoes_${compras ? "compras" : "estilo"}`;
+  const [colecoesAtivas, setColecoesAtivas] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try { const v = JSON.parse(localStorage.getItem(colStorageKey) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+  });
+  useEffect(() => { try { localStorage.setItem(colStorageKey, JSON.stringify(colecoesAtivas)); } catch {} }, [colecoesAtivas, colStorageKey]);
 
   const toggleSort = (k: string) => {
     setSort(prev => {
@@ -258,8 +268,10 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     });
   }, [rows, variantes, variantesPorColecao, vcMap, lines]);
 
+  const colecoesVar = useMemo(() => Array.from(new Set(vr.map((r: any) => r.colecao).filter(Boolean))).sort((a: any, b: any) => String(b).localeCompare(String(a), "pt-BR", { numeric: true })) as string[], [vr]);
   const filtered = useMemo(() => {
     let r = vr;
+    if (colecoesAtivas.length) r = r.filter((x: any) => colecoesAtivas.includes(x.colecao));
     Object.entries(fl).forEach(([k,v]) => {
       if (!v.length) return;
       r = r.filter(x => casaFiltro(x, k, v));
@@ -273,7 +285,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       });
     }
     return r;
-  }, [vr, fl, q, sort]);
+  }, [vr, fl, q, sort, colecoesAtivas]);
 
   const uv = (k: string): string[] => k.startsWith("line") ? [...LINE_OPCOES, VAZIO] : Array.from(new Set(vr.map(r => r[k]).filter((v: any) => v && v !== "—"))).sort();
   const sf2 = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
@@ -323,6 +335,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
 
   return (
     <div>
+      <ColecaoPills colecoes={colecoesVar} ativas={colecoesAtivas} onChange={setColecoesAtivas} />
       <div className="flex gap-2 mb-3 flex-wrap items-center">
         <div className="relative flex-1 min-w-0 sm:min-w-[240px]"><svg className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--label-tertiary)] pointer-events-none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" placeholder="Buscar referência, cor, tecido..." value={q} onChange={e=>setQ(e.target.value)} className="apple-input w-full !pl-10"/></div>
         <button onClick={()=>setSf(!sf)} className={`apple-input flex items-center gap-2 cursor-pointer ${sf||ac>0?"!border-[var(--system-blue)] !bg-blue-50 text-[var(--system-blue)] font-semibold":""}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>Filtros{ac>0&&<span className="bg-[var(--system-blue)] text-white text-[10px] font-bold w-[18px] h-[18px] rounded-full flex items-center justify-center">{ac}</span>}</button>
@@ -336,7 +349,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
 
       {podeSelecionar && selected.size > 0 && <BulkEditBar count={selected.size} noun="variante" feminino fields={bulkFields} onApply={handleBulkEdit} onCancel={()=>setSelected(new Set())} />}
 
-      <div className="flex items-baseline gap-3 mb-4"><span className="text-[28px] font-bold tabnum tracking-[-0.03em]">{filtered.length}</span><span className="text-[14px] text-[var(--label-secondary)]">variante{filtered.length!==1&&"s"}</span>{ac>0&&<span className="text-[12px] text-[var(--label-tertiary)]">de {vr.length}</span>}<span className="text-[11px] text-[var(--label-quaternary)] ml-auto">Cores cadastradas na ficha técnica</span>{compras&&canEditOrders&&(<button onClick={atualizarDoLinx} disabled={linxBusy} title="Puxa do Linx a quantidade, o número do pedido e a data de entrega de cada cor. Pedido entregue: qtd 0, pedido e data em branco. Também roda sozinho todo dia de manhã." className="apple-btn-secondary text-[12px] py-1.5 px-3 self-center disabled:opacity-50">{linxBusy?"Atualizando…":"↻ Atualizar do Linx"}</button>)}</div>
+      <div className="flex items-baseline gap-3 mb-4"><span className="text-[28px] font-bold tabnum tracking-[-0.03em]">{filtered.length}</span><span className="text-[14px] text-[var(--label-secondary)]">variante{filtered.length!==1&&"s"}</span>{(ac>0||colecoesAtivas.length>0)&&<span className="text-[12px] text-[var(--label-tertiary)]">de {vr.length}</span>}<span className="text-[11px] text-[var(--label-quaternary)] ml-auto">Cores cadastradas na ficha técnica</span>{compras&&canEditOrders&&(<button onClick={atualizarDoLinx} disabled={linxBusy} title="Puxa do Linx a quantidade, o número do pedido e a data de entrega de cada cor. Pedido entregue: qtd 0, pedido e data em branco. Também roda sozinho todo dia de manhã." className="apple-btn-secondary text-[12px] py-1.5 px-3 self-center disabled:opacity-50">{linxBusy?"Atualizando…":"↻ Atualizar do Linx"}</button>)}</div>
 
       <ScrollTable><table className="plm-table" style={{width:"max-content",minWidth:"100%"}}><thead><tr>{podeSelecionar&&<th style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label="Selecionar todas" checked={todosMarcados} onChange={toggleSelectAll} style={{cursor:"pointer"}}/></th>}{COLS.flatMap(c=>{
         const sortable = c.key !== "_ficha";

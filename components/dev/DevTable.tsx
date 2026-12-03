@@ -21,6 +21,7 @@ const STATUS_RESUMO: [string, string, string][] = [
 ];
 const STATUS_ALERTA = [STATUS_ESTILO.MOSTARIO_LIBERADO, STATUS_ESTILO.PRODUCAO_LIBERADA, STATUS_ESTILO.REPILOTANDO_PRODUCAO] as string[];
 import ScrollTable from "@/components/ui/ScrollTable";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import BulkEditBar, { type BulkField } from "@/components/ui/BulkEditBar";
 import MultiSelect, { normalizarFiltros, comFiltro } from "@/components/ui/MultiSelect";
 import FichaExportLote from "@/components/ficha/FichaExportLote";
@@ -90,7 +91,6 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   // a "temporada" usada ao abrir a ficha do clássico.
   const [colecoesAtivas, setColecoesAtivas] = useState<string[]>(Array.isArray(saved.colecoesAtivas) ? saved.colecoesAtivas : saved.colecaoAtiva ? [saved.colecaoAtiva] : []);
   const colecaoAtiva = colecoesAtivas.length === 1 ? colecoesAtivas[0] : null;
-  const alternarColecao = (col: string) => setColecoesAtivas(p => p.includes(col) ? p.filter(c => c !== col) : [...p, col]);
   const [dupAlert, setDupAlert] = useState<string|null>(null);
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(saved.sort || null);
   const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(() => {
@@ -530,26 +530,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
         </div>
       )}
       {/* Seletor de coleção */}
-      {colecoes.length > 0 && (
-        <div className="flex items-center gap-2 mb-4 flex-wrap">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--label-tertiary)] mr-1">Coleção</span>
-          <button
-            onClick={() => setColecoesAtivas([])}
-            className={`px-3 py-1.5 rounded-full text-[12px] font-medium transition-all border ${colecoesAtivas.length === 0 ? "bg-[var(--label-primary)] text-[var(--bg-primary)] border-[var(--label-primary)]" : "bg-transparent text-[var(--label-secondary)] border-[var(--separator)] hover:border-[var(--label-tertiary)]"}`}
-          >
-            Todas
-          </button>
-          {colecoes.map((col: string) => (
-            <button
-              key={col}
-              onClick={() => alternarColecao(col)}
-              className={`px-3 py-1.5 rounded-full text-[12px] font-medium transition-all border ${colecoesAtivas.includes(col) ? "bg-[var(--system-blue)] text-white border-[var(--system-blue)]" : "bg-transparent text-[var(--label-secondary)] border-[var(--separator)] hover:border-[var(--system-blue)] hover:text-[var(--system-blue)]"}`}
-            >
-              {col}
-            </button>
-          ))}
-        </div>
-      )}
+      <ColecaoPills colecoes={colecoes} ativas={colecoesAtivas} onChange={setColecoesAtivas} />
 
       {/* Duplicate ref alert */}
       {dupAlert && (
