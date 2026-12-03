@@ -269,8 +269,13 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   }, [rows, variantes, variantesPorColecao, vcMap, lines]);
 
   const colecoesVar = useMemo(() => Array.from(new Set(vr.map((r: any) => r.colecao).filter(Boolean))).sort((a: any, b: any) => String(b).localeCompare(String(a), "pt-BR", { numeric: true })) as string[], [vr]);
+  // Compra x Variante: cor cancelada no LINE não se compra. Vale o LINE mais
+  // recente (LINE 2, senão LINE 1) — o da própria cor ou, sem ele, o da ref.
+  const canceladaNoLine = (x: any) => (x.line2_status || x.line1_status) === "CANCELADO";
+  const ocultasCanceladas = useMemo(() => compras ? vr.filter((x: any) => x.cor !== "—" && canceladaNoLine(x)).length : 0, [vr, compras]);
   const filtered = useMemo(() => {
     let r = vr;
+    if (compras) r = r.filter((x: any) => !(x.cor !== "—" && canceladaNoLine(x)));
     if (colecoesAtivas.length) r = r.filter((x: any) => colecoesAtivas.includes(x.colecao));
     Object.entries(fl).forEach(([k,v]) => {
       if (!v.length) return;
@@ -285,7 +290,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       });
     }
     return r;
-  }, [vr, fl, q, sort, colecoesAtivas]);
+  }, [vr, fl, q, sort, colecoesAtivas, compras]);
 
   const uv = (k: string): string[] => k.startsWith("line") ? [...LINE_OPCOES, VAZIO] : Array.from(new Set(vr.map(r => r[k]).filter((v: any) => v && v !== "—"))).sort();
   const sf2 = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
@@ -349,7 +354,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
 
       {podeSelecionar && selected.size > 0 && <BulkEditBar count={selected.size} noun="variante" feminino fields={bulkFields} onApply={handleBulkEdit} onCancel={()=>setSelected(new Set())} />}
 
-      <div className="flex items-baseline gap-3 mb-4"><span className="text-[28px] font-bold tabnum tracking-[-0.03em]">{filtered.length}</span><span className="text-[14px] text-[var(--label-secondary)]">variante{filtered.length!==1&&"s"}</span>{(ac>0||colecoesAtivas.length>0)&&<span className="text-[12px] text-[var(--label-tertiary)]">de {vr.length}</span>}<span className="text-[11px] text-[var(--label-quaternary)] ml-auto">Cores cadastradas na ficha técnica</span>{compras&&canEditOrders&&(<button onClick={atualizarDoLinx} disabled={linxBusy} title="Puxa do Linx a quantidade, o número do pedido e a data de entrega de cada cor. Pedido entregue: qtd 0, pedido e data em branco. Também roda sozinho todo dia de manhã." className="apple-btn-secondary text-[12px] py-1.5 px-3 self-center disabled:opacity-50">{linxBusy?"Atualizando…":"↻ Atualizar do Linx"}</button>)}</div>
+      <div className="flex items-baseline gap-3 mb-4"><span className="text-[28px] font-bold tabnum tracking-[-0.03em]">{filtered.length}</span><span className="text-[14px] text-[var(--label-secondary)]">variante{filtered.length!==1&&"s"}</span>{(ac>0||colecoesAtivas.length>0)&&<span className="text-[12px] text-[var(--label-tertiary)]">de {vr.length}</span>}<span className="text-[11px] text-[var(--label-quaternary)] ml-auto">Cores cadastradas na ficha técnica{compras&&ocultasCanceladas>0?` · ${ocultasCanceladas} cancelada${ocultasCanceladas>1?"s":""} no LINE fora da lista`:""}</span>{compras&&canEditOrders&&(<button onClick={atualizarDoLinx} disabled={linxBusy} title="Puxa do Linx a quantidade, o número do pedido e a data de entrega de cada cor. Pedido entregue: qtd 0, pedido e data em branco. Também roda sozinho todo dia de manhã." className="apple-btn-secondary text-[12px] py-1.5 px-3 self-center disabled:opacity-50">{linxBusy?"Atualizando…":"↻ Atualizar do Linx"}</button>)}</div>
 
       <ScrollTable><table className="plm-table" style={{width:"max-content",minWidth:"100%"}}><thead><tr>{podeSelecionar&&<th style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label="Selecionar todas" checked={todosMarcados} onChange={toggleSelectAll} style={{cursor:"pointer"}}/></th>}{COLS.flatMap(c=>{
         const sortable = c.key !== "_ficha";
