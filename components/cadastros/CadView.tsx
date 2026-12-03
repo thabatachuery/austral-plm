@@ -5,6 +5,11 @@ import { ozParaGramatura } from "@/lib/peso";
 import { uploadImage, uploadArquivo, deleteImage } from "@/lib/storage";
 import { subscribeRealtime } from "@/lib/realtime";
 import MultiSelect from "@/components/ui/MultiSelect";
+import { useColunas } from "@/components/ui/ColunasMenu";
+
+// Colunas que dá para esconder nas planilhas de aviamentos e tecidos
+const COLS_AV=[{key:"foto",label:"Foto"},{key:"cod",label:"Nosso cód."},{key:"nome",label:"Nome"},{key:"fornecedor",label:"Fornecedor"},{key:"codigo_fornecedor",label:"Cód. fornecedor"},{key:"cores",label:"Cores disponíveis"},{key:"localizacao",label:"Localização padrão"},{key:"unidade",label:"Unidade"},{key:"preco",label:"Preço (R$)"}];
+const COLS_TEC=[{key:"foto",label:"Foto"},{key:"nome",label:"Nome"},{key:"forn",label:"Fornecedor"},{key:"comp",label:"Composição"},{key:"preco",label:"Preço"},{key:"oz",label:"OZ"},{key:"gramatura",label:"Gram. (g/m²)"},{key:"largura",label:"Largura (m)"},{key:"enc_largura",label:"Enc. larg./trama (%)"},{key:"enc_altura",label:"Enc. alt./urdume (%)"},{key:"rendimento",label:"Rend. (m/kg)"},{key:"ficha",label:"Ficha"}];
 
 const TABS=[{k:"grupo",l:"Grupo"},{k:"subgrupo",l:"Subgrupo"},{k:"categoria",l:"Categoria"},{k:"subcategoria",l:"Subcategoria"},{k:"linha",l:"Linha"},{k:"grade",l:"Grade"},{k:"operacao",l:"Operação"},{k:"tipo",l:"Tipo"},{k:"fornecedor",l:"Fornecedor"},{k:"drop",l:"Drop"},{k:"colecao",l:"Coleção"},{k:"status",l:"Status"},{k:"piloto_most",l:"Piloto / mostr."},{k:"estilista",l:"Estilista"},{k:"cor",l:"Cores"},{k:"tingimento",l:"Tipo de Tingimento"},{k:"aviamento",l:"Aviamentos"},{k:"tecido",l:"Tecidos"}];
 
@@ -50,6 +55,9 @@ export default function CadView(){
   const [newTecImgUp,setNewTecImgUp]=useState(false);
   const newTecImgRef=useRef<HTMLInputElement>(null);
   const [renomeando,setRenomeando]=useState<string|null>(null);
+  // Menu "Colunas" (chamado sempre, fora das abas, por ser hook)
+  const colAv=useColunas("plm_cols_cad_aviamentos",COLS_AV,["cod","nome"]);
+  const colTec=useColunas("plm_cols_cad_tecidos",COLS_TEC,["nome"]);
 
   useEffect(()=>{loadAll();},[]);
 
@@ -393,8 +401,9 @@ export default function CadView(){
                 <input className={`${inp} w-32`} aria-label="Código do fornecedor do aviamento" value={acf} onChange={e=>setAcf(e.target.value)} placeholder="Cód. fornecedor"/>
                 <button onClick={addAv} className={btn}>Adicionar</button>
               </div>
-              <div className="mb-2">
-                <input type="text" aria-label="Buscar aviamento em todos os campos" value={sr} onChange={e=>setSr(e.target.value)} placeholder="Buscar em todos os campos (código, nome, fornecedor, cód. fornecedor, cor, localização…)" className={`${inp} w-full`}/>
+              <div className="mb-2 flex gap-2">
+                <input type="text" aria-label="Buscar aviamento em todos os campos" value={sr} onChange={e=>setSr(e.target.value)} placeholder="Buscar em todos os campos (código, nome, fornecedor, cód. fornecedor, cor, localização…)" className={`${inp} flex-1 min-w-0`}/>
+                {colAv.menu}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mb-2">
                 {AV_FILTROS.map(f=>(
@@ -413,21 +422,21 @@ export default function CadView(){
                 <table className="plm-table"><thead><tr>
                   {/* Larguras mínimas: a tabela não espreme as colunas (cortava fornecedor e
                       código) — se não couber na tela, aparece a barra para rolar. */}
-                  <th className="w-16 px-3 text-center">Foto</th>
+                  {colAv.visivel("foto")&&<th className="w-16 px-3 text-center">Foto</th>}
                   <th className="min-w-[110px]">Nosso cód.</th>
                   <th className="min-w-[200px]">Nome</th>
-                  <th className="min-w-[190px]">Fornecedor</th>
-                  <th className="min-w-[190px]">Cód. fornecedor</th>
-                  <th className="min-w-[260px]">Cores disponíveis</th>
-                  <th className="min-w-[230px]">Localização padrão</th>
-                  <th className="min-w-[80px]">Unidade</th>
-                  <th className="min-w-[100px] text-right">Preço (R$)</th>
+                  {colAv.visivel("fornecedor")&&<th className="min-w-[190px]">Fornecedor</th>}
+                  {colAv.visivel("codigo_fornecedor")&&<th className="min-w-[190px]">Cód. fornecedor</th>}
+                  {colAv.visivel("cores")&&<th className="min-w-[260px]">Cores disponíveis</th>}
+                  {colAv.visivel("localizacao")&&<th className="min-w-[230px]">Localização padrão</th>}
+                  {colAv.visivel("unidade")&&<th className="min-w-[80px]">Unidade</th>}
+                  {colAv.visivel("preco")&&<th className="min-w-[100px] text-right">Preço (R$)</th>}
                   <th className="w-10"></th>
                 </tr></thead>
                 <tbody>{fa.map((a:any)=>(
                   <tr key={a.cod}>
                     {/* ── Foto ── */}
-                    <td className="text-center px-2 py-1.5">
+                    {colAv.visivel("foto")&&<td className="text-center px-2 py-1.5">
                       {avImgUploading===a.cod
                         ? <div className="w-12 h-12 rounded border border-[var(--separator)] mx-auto flex items-center justify-center text-[10px] text-[var(--label-tertiary)]">...</div>
                         : a.imagem
@@ -439,7 +448,7 @@ export default function CadView(){
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
                               <span className="text-[8px] font-medium leading-none">foto</span>
                             </button>}
-                    </td>
+                    </td>}
                     {/* ── Código (readonly) ── */}
                     <td className="font-mono text-[12px] text-[var(--label-secondary)] px-3">{a.cod}</td>
                     {/* ── Nome (editável) ── */}
@@ -447,15 +456,15 @@ export default function CadView(){
                       <input className="w-full text-[13px] font-medium border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.nome} onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v&&v!==a.nome)saveAv(a.cod,{nome:v});}}/>
                     </td>
                     {/* ── Fornecedor (editável) ── */}
-                    <td className="px-2 py-1">
+                    {colAv.visivel("fornecedor")&&<td className="px-2 py-1">
                       <input className="w-full text-[12px] border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.fornecedor} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.fornecedor)saveAv(a.cod,{fornecedor:v});}}/>
-                    </td>
+                    </td>}
                     {/* ── Cód. Fornecedor (editável) ── */}
-                    <td className="px-2 py-1">
+                    {colAv.visivel("codigo_fornecedor")&&<td className="px-2 py-1">
                       <input className="w-full text-[12px] font-mono border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.codigo_fornecedor} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.codigo_fornecedor)saveAv(a.cod,{codigo_fornecedor:v});}}/>
-                    </td>
+                    </td>}
                     {/* ── Cores disponíveis ── */}
-                    <td className="px-2 py-1.5">
+                    {colAv.visivel("cores")&&<td className="px-2 py-1.5">
                       {/* z-50 só com a lista de cores aberta: sempre ligado, os chips passavam por cima do cabeçalho fixo ao rolar */}
                       <div className={`relative ${avCoresOpen===a.cod?"z-50":""}`}>
                         <div className="flex flex-wrap gap-1 items-center">
@@ -494,22 +503,22 @@ export default function CadView(){
                           </div>
                         )}
                       </div>
-                    </td>
+                    </td>}
                     {/* ── Localização (editável) ── */}
-                    <td className="px-2 py-1">
+                    {colAv.visivel("localizacao")&&<td className="px-2 py-1">
                       <input className="w-full text-[12px] border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.localizacao_padrao} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.localizacao_padrao)saveAv(a.cod,{localizacao_padrao:v});}}/>
-                    </td>
+                    </td>}
                     {/* ── Unidade (editável) ── */}
-                    <td className="px-2 py-1">
+                    {colAv.visivel("unidade")&&<td className="px-2 py-1">
                       <input className="w-full text-[12px] text-center uppercase border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.unidade} placeholder="—" onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==a.unidade)saveAv(a.cod,{unidade:v});}}/>
-                    </td>
+                    </td>}
                     {/* ── Preço (editável) ── */}
-                    <td className="px-2 py-1">
+                    {colAv.visivel("preco")&&<td className="px-2 py-1">
                       {/* text + decimal: com type="number" a vírgula era rejeitada
                           e "12,50" virava 0. O replace cobre o parseFloat, que
                           pararia na vírgula. */}
                       <input type="text" inputMode="decimal" className="w-full text-[13px] text-right tabnum border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all" defaultValue={a.preco||""} placeholder="0,00" onBlur={e=>{const v=parseFloat(e.target.value.replace(",","."))||0;if(v!==a.preco)saveAv(a.cod,{preco:v});}}/>
-                    </td>
+                    </td>}
                     {/* ── Excluir ── */}
                     <td className="text-center px-2">
                       <button onClick={()=>remAv(a.cod)} className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--label-quaternary)] hover:bg-red-50 hover:text-red-500 transition-colors mx-auto" title="Excluir aviamento">
@@ -569,26 +578,27 @@ export default function CadView(){
                 <button onClick={addT} className={btn}>Adicionar</button>
               </div>
 
-              <div className="mb-3">
-                <input type="text" aria-label="Buscar tecido por nome, fornecedor ou composição" value={st} onChange={e=>setSt(e.target.value)} placeholder="Buscar tecido..." className={`${inp} w-full`}/>
+              <div className="mb-3 flex gap-2">
+                <input type="text" aria-label="Buscar tecido por nome, fornecedor ou composição" value={st} onChange={e=>setSt(e.target.value)} placeholder="Buscar tecido..." className={`${inp} flex-1 min-w-0`}/>
+                {colTec.menu}
               </div>
 
               <div className="border border-[var(--separator)] rounded-xl overflow-hidden overflow-x-auto">
                 <table className="plm-table"><thead><tr>
-                  <th className="w-16 px-3 text-center">Foto</th>
-                  <th className="px-4">Nome</th><th>Fornecedor</th><th>Composição</th>
-                  <th className="text-right">Preço</th>
-                  <th className="text-center w-20" title="Peso em onças por jarda quadrada — preenche a gramatura automaticamente">OZ</th>
-                  <th className="text-center w-24" title="Gramatura em gramas por metro quadrado — preenchida pelo OZ, ou digitada direto">Gram. (g/m²)</th>
-                  <th className="text-center w-24" title="Largura útil em metros">Largura (m)</th>
-                  <th className="text-center w-28" title="Encolhimento na largura (sentido da trama), em %">Enc. larg./trama (%)</th>
-                  <th className="text-center w-28" title="Encolhimento na altura (sentido do urdume), em %">Enc. alt./urdume (%)</th>
-                  <th className="text-center w-24" title="Rendimento em metros por quilo">Rend. (m/kg)</th>
-                  <th className="text-center w-16" title="Ficha técnica do tecido em PDF, enviada pelo fornecedor">Ficha</th>
+                  {colTec.visivel("foto")&&<th className="w-16 px-3 text-center">Foto</th>}
+                  <th className="px-4">Nome</th>{colTec.visivel("forn")&&<th>Fornecedor</th>}{colTec.visivel("comp")&&<th>Composição</th>}
+                  {colTec.visivel("preco")&&<th className="text-right">Preço</th>}
+                  {colTec.visivel("oz")&&<th className="text-center w-20" title="Peso em onças por jarda quadrada — preenche a gramatura automaticamente">OZ</th>}
+                  {colTec.visivel("gramatura")&&<th className="text-center w-24" title="Gramatura em gramas por metro quadrado — preenchida pelo OZ, ou digitada direto">Gram. (g/m²)</th>}
+                  {colTec.visivel("largura")&&<th className="text-center w-24" title="Largura útil em metros">Largura (m)</th>}
+                  {colTec.visivel("enc_largura")&&<th className="text-center w-28" title="Encolhimento na largura (sentido da trama), em %">Enc. larg./trama (%)</th>}
+                  {colTec.visivel("enc_altura")&&<th className="text-center w-28" title="Encolhimento na altura (sentido do urdume), em %">Enc. alt./urdume (%)</th>}
+                  {colTec.visivel("rendimento")&&<th className="text-center w-24" title="Rendimento em metros por quilo">Rend. (m/kg)</th>}
+                  {colTec.visivel("ficha")&&<th className="text-center w-16" title="Ficha técnica do tecido em PDF, enviada pelo fornecedor">Ficha</th>}
                   <th className="w-10"></th>
                 </tr></thead>
                 <tbody>{ft.map((t:any,i:number)=>{
-                  const campoNum=(campo:string,titulo:string)=>(
+                  const campoNum=(campo:string,titulo:string)=>colTec.visivel(campo)&&(
                     <td className="px-1 py-1">
                       {/* text + inputMode decimal: com type="number" o navegador
                           rejeita a vírgula e devolve "", apagando o que a pessoa
@@ -602,7 +612,7 @@ export default function CadView(){
                   return (
                   <tr key={t.nome||i}>
                     {/* ── Foto ── */}
-                    <td className="text-center px-2 py-1.5">
+                    {colTec.visivel("foto")&&<td className="text-center px-2 py-1.5">
                       {tecImgUploading===t.nome
                         ? <div className="w-12 h-12 rounded border border-[var(--separator)] mx-auto flex items-center justify-center text-[10px] text-[var(--label-tertiary)]">...</div>
                         : t.imagem
@@ -614,7 +624,7 @@ export default function CadView(){
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
                               <span className="text-[8px] font-medium leading-none">foto</span>
                             </button>}
-                    </td>
+                    </td>}
                     <td className="px-2 py-1">
                       <input title="Nome do tecido — a troca é propagada para os SKUs e fichas que usam ele"
                         key={`nome-${t.nome}`} defaultValue={t.nome}
@@ -623,25 +633,25 @@ export default function CadView(){
                         onBlur={e=>renomearTec(t.nome,e.currentTarget)}
                         onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){e.currentTarget.value=t.nome;e.currentTarget.blur();}}}/>
                     </td>
-                    <td className="px-2 py-1">
+                    {colTec.visivel("forn")&&<td className="px-2 py-1">
                       <input title="Fornecedor do tecido" placeholder="—"
                         key={`forn-${t.nome}-${t.forn??""}`} defaultValue={t.forn??""}
                         className="w-full text-[12px] uppercase border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all"
                         onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==(t.forn??""))saveTec(t.nome,{forn:v});}}/>
-                    </td>
-                    <td className="px-2 py-1">
+                    </td>}
+                    {colTec.visivel("comp")&&<td className="px-2 py-1">
                       <input title="Composição do tecido" placeholder="—"
                         key={`comp-${t.nome}-${t.comp??""}`} defaultValue={t.comp??""}
                         className="w-full text-[12px] text-[var(--label-secondary)] uppercase border border-transparent rounded-lg px-2 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all"
                         onBlur={e=>{const v=e.target.value.trim().toUpperCase();if(v!==(t.comp??""))saveTec(t.nome,{comp:v});}}/>
-                    </td>
-                    <td className="px-1 py-1">
+                    </td>}
+                    {colTec.visivel("preco")&&<td className="px-1 py-1">
                       <input type="text" inputMode="decimal" title="Preço do tecido (R$)"
                         className="w-full text-[12px] text-right tabnum border border-transparent rounded-lg px-1.5 py-1 outline-none bg-transparent hover:border-[var(--separator-opaque)] focus:border-[var(--system-blue)] focus:bg-[var(--bg-primary)] transition-all"
                         key={`preco-${t.nome}-${t.preco??""}`} defaultValue={t.preco||""} placeholder="0,00"
                         onBlur={e=>{const v=parseFloat(e.target.value.replace(",","."))||0;if(v!==(t.preco||0))saveTec(t.nome,{preco:v});}}/>
-                    </td>
-                    <td className="px-1 py-1">
+                    </td>}
+                    {colTec.visivel("oz")&&<td className="px-1 py-1">
                       {/* OZ preenche a gramatura sozinho (1 oz/yd² ≈ 33,91 g/m²) — os dois
                           são salvos juntos para não perder o número redondo que a pessoa digitou */}
                       <input type="text" inputMode="decimal" title="Peso em onças por jarda quadrada — preenche a gramatura automaticamente"
@@ -653,14 +663,14 @@ export default function CadView(){
                           const g=ozParaGramatura(v);
                           saveTec(t.nome,g!==null?{oz:v,gramatura:g}:{oz:v});
                         }}/>
-                    </td>
+                    </td>}
                     {campoNum("gramatura","Gramatura (g/m²) — preenchida pelo OZ, ou digitada direto")}
                     {campoNum("largura","Largura (metros)")}
                     {campoNum("enc_largura","Encolhimento na largura (sentido da trama), em %")}
                     {campoNum("enc_altura","Encolhimento na altura (sentido do urdume), em %")}
                     {campoNum("rendimento","Rendimento (m/kg)")}
                     {/* ── Ficha técnica do tecido (PDF) ── */}
-                    <td className="text-center px-2 py-1.5">
+                    {colTec.visivel("ficha")&&<td className="text-center px-2 py-1.5">
                       {tecPdfUploading===t.nome
                         ? <span className="text-[10px] text-[var(--label-tertiary)]">...</span>
                         : t.ficha_pdf
@@ -674,7 +684,7 @@ export default function CadView(){
                             </div>
                           : <button onClick={()=>triggerTecPdf(t.nome)} title="Anexar a ficha técnica do tecido (PDF)"
                               className="text-[10px] font-medium text-[var(--label-quaternary)] hover:text-[var(--system-blue)] border border-dashed border-[var(--separator-opaque)] hover:border-[var(--system-blue)] rounded-lg px-2 py-1 transition-colors">anexar</button>}
-                    </td>
+                    </td>}
                     <td className="text-center"><button onClick={()=>remT(t.nome)} className="text-[var(--label-quaternary)] hover:text-[var(--system-red)] transition-colors">×</button></td>
                   </tr>
                 );})}</tbody></table>

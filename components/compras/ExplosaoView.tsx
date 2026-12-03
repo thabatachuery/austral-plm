@@ -10,6 +10,7 @@ import { fmtBRL } from "@/lib/utils";
 import ScrollTable from "@/components/ui/ScrollTable";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
 import MultiSelect from "@/components/ui/MultiSelect";
+import { useColunas } from "@/components/ui/ColunasMenu";
 
 type Props = { comprasRows: any[]; variantes: Record<string, string[]>; temporadasPorRef?: TemporadasPorRef };
 
@@ -372,6 +373,10 @@ export default function ExplosaoView({ comprasRows, variantes, temporadasPorRef 
     { key: "refs",      label: "Referências",     w: 280 },
   ] as const;
 
+  // Menu "Colunas": Código fica sempre visível
+  const colunas = useColunas("plm_cols_explosao", COLS.map(c => ({ key: c.key, label: c.key === "_img" ? "Imagem" : c.label })), ["codigo"]);
+  const COLS_VIS = COLS.filter(c => colunas.visivel(c.key));
+
   if (loading) return <div className="plm-loading"><div className="plm-loading-spinner" /><span>Carregando explosão...</span></div>;
 
   return (
@@ -439,6 +444,7 @@ export default function ExplosaoView({ comprasRows, variantes, temporadasPorRef 
           <div className="text-[26px] font-bold tabnum tracking-[-0.03em]">{filteredProd.length}</div>
         </div>
         <div className="ml-auto flex gap-2">
+          {colunas.menu}
           <button onClick={handleExport} className="apple-input flex items-center gap-2 cursor-pointer transition-all hover:!border-[var(--system-green)] hover:text-[var(--system-green)]" title="Exportar para Excel">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Exportar
@@ -457,7 +463,7 @@ export default function ExplosaoView({ comprasRows, variantes, temporadasPorRef 
         <table className="plm-table" style={{ width: "max-content", minWidth: "100%" }}>
           <thead>
             <tr>
-              {COLS.map(c => {
+              {COLS_VIS.map(c => {
                 const isActive = sort?.key === c.key;
                 return (
                   <th key={c.key} style={{ width: c.w, minWidth: c.w }}>
@@ -477,7 +483,7 @@ export default function ExplosaoView({ comprasRows, variantes, temporadasPorRef 
           <tbody>
             {sorted.map((r, i) => (
               <tr key={`${r.codigo}||${r.cor}||${i}`}>
-                {COLS.map(c => {
+                {COLS_VIS.map(c => {
                   if (c.key === "_img") return (
                     <td key="_img" style={{ width: c.w, minWidth: c.w, textAlign: "center", padding: "4px 6px" }}>
                       {r.imagem
@@ -501,7 +507,7 @@ export default function ExplosaoView({ comprasRows, variantes, temporadasPorRef 
               </tr>
             ))}
             {sorted.length === 0 && (
-              <tr><td colSpan={COLS.length} className="py-16 text-center text-[var(--label-tertiary)]">Nenhum aviamento encontrado</td></tr>
+              <tr><td colSpan={COLS_VIS.length} className="py-16 text-center text-[var(--label-tertiary)]">Nenhum aviamento encontrado</td></tr>
             )}
           </tbody>
         </table>

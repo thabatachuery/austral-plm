@@ -7,6 +7,7 @@ import { updateProdutoField, fetchVarianteCompras, upsertVarianteCompra } from "
 import { exportToExcel, fmtExcelDate } from "@/lib/export-excel";
 import ScrollTable from "@/components/ui/ScrollTable";
 import ColecaoPills from "@/components/ui/ColecaoPills";
+import { useColunas } from "@/components/ui/ColunasMenu";
 import MultiSelect, { comFiltro } from "@/components/ui/MultiSelect";
 import { useToast } from "@/components/ui/Toast";
 import BulkEditBar, { type BulkField } from "@/components/ui/BulkEditBar";
@@ -73,7 +74,13 @@ type Props={
 };
 
 export default function VariantesTable({rows, variantes, variantesPorColecao={}, onOpenFicha, readOnly=false, compras=false, setRows, canEditOrders=false, onVariantesMudaram}:Props){
-  const COLS = compras ? VC_COMPRAS : VC;
+  const COLS_TODAS = compras ? VC_COMPRAS : VC;
+  // Menu "Colunas": Ficha, Referência e Cor sempre visíveis.
+  const colunas = useColunas(`plm_cols_variantes_${compras ? "compras" : "estilo"}`, [...COLS_TODAS.map(c => ({ key: c.key, label: c.label })), ...LINE_COLS.map(c => ({ key: c.key, label: c.label }))], ["_ficha", "ref", "cor"]);
+  const COLS = COLS_TODAS.filter(c => colunas.visivel(c.key));
+  const LINES_VIS = LINE_COLS.filter(c => colunas.visivel(c.key));
+  // As colunas LINE vêm depois do Status; com ele oculto, depois da Cor.
+  const ancoraLine = COLS.some(c => c.key === "status") ? "status" : "cor";
 
   // ── Compra data: fetched per-variant, stored locally ──────────────────
   // vcMap: Record<"produtoId:cor", {qtd_compra1, pedido1, data_entrega1, qtd_compra2, pedido2, data_entrega2}>
@@ -201,7 +208,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   };
 
   const handleExport = () => {
-    const expCols = (COLS as any[]).filter(c => c.key !== "_ficha").flatMap((c: any) => c.key === "status" ? [c, ...LINE_COLS.map(lc => ({ key: lc.key, label: lc.label, colType: lc.campo === "data" ? "date" : undefined }))] : [c]);
+    const expCols = (COLS as any[]).filter(c => c.key !== "_ficha").flatMap((c: any) => c.key === ancoraLine ? [c, ...LINES_VIS.map(lc => ({ key: lc.key, label: lc.label, colType: lc.campo === "data" ? "date" : undefined }))] : [c]);
     const headers = expCols.map((c:any) => c.label);
     const dataRows = filtered.map((r:any) => expCols.map((c:any) => {
       if (c.key === "cor") return r.cor === "—" ? "" : r.cor;
@@ -345,8 +352,8 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
 
   // Colunas LINE logo depois do Status. Cor sem LINE próprio mostra o da
   // referência tracejado (herdado); a linha "—" (ref sem cor) só mostra.
-  const lineThs = () => LINE_COLS.map((lc, i) => (
-    <th key={lc.key} style={thLineStyle(lc.line, lc.width, i === 0 || LINE_COLS[i - 1].line !== lc.line)}>
+  const lineThs = () => LINES_VIS.map((lc, i) => (
+    <th key={lc.key} style={thLineStyle(lc.line, lc.width, i === 0 || LINES_VIS[i - 1].line !== lc.line)}>
       <button onClick={() => toggleSort(lc.key)} className="inline-flex items-center gap-1 select-none cursor-pointer" style={{ color: "inherit" }}>
         <span>{lc.label}</span>
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className={sort?.key===lc.key?"opacity-100":"opacity-30"}>
@@ -355,7 +362,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       </button>
     </th>
   ));
-  const lineTds = (r: any) => LINE_COLS.map((lc, i) => {
+  const lineTds = (r: any) => LINES_VIS.map((lc, i) => {
     const semCor = r.cor === "—";
     const reg = semCor ? undefined : getLine(lines, r.id, r.cor, lc.line);
     const daRef = getLine(lines, r.id, "", lc.line);
@@ -363,7 +370,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     const cel = lc.campo === "status" ? <LineStatusCell {...base} herdado={daRef?.status || undefined} />
       : lc.campo === "data" ? <LineDataCell {...base} />
       : <LineObsCell {...base} titulo={`${r.ref} — ${r.cor}${r._temporada ? ` (${r._temporada})` : ""}`} />;
-    return <td key={lc.key} style={tdLineStyle(lc.line, lc.width, i === 0 || LINE_COLS[i - 1].line !== lc.line)}>{cel}</td>;
+    return <td key={lc.key} style={tdLineStyle(lc.line, lc.width, i === 0 || LINES_VIS[i - 1].line !== lc.line)}>{cel}</td>;
   });
   // Ficha e Referência (e a caixinha de marcar) ficam presas à esquerda ao
   // rolar para o lado, como no Desenvolvimento. O deslocamento da Referência
@@ -397,6 +404,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       <div className="flex gap-2 mb-3 flex-wrap items-center">
         <div className="relative flex-1 min-w-0 sm:min-w-[240px]"><svg className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--label-tertiary)] pointer-events-none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" placeholder="Buscar referência, cor, tecido..." value={q} onChange={e=>setQ(e.target.value)} className="apple-input w-full !pl-10"/></div>
         <button onClick={()=>setSf(!sf)} className={`apple-input flex items-center gap-2 cursor-pointer ${sf||ac>0?"!border-[var(--system-blue)] !bg-blue-50 text-[var(--system-blue)] font-semibold":""}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>Filtros{ac>0&&<span className="bg-[var(--system-blue)] text-white text-[10px] font-bold w-[18px] h-[18px] rounded-full flex items-center justify-center">{ac}</span>}</button>
+        {colunas.menu}
         <button onClick={handleExport} className="apple-input flex items-center gap-2 cursor-pointer transition-all hover:!border-[var(--system-green)] hover:text-[var(--system-green)]" title="Exportar para Excel">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Exportar
@@ -424,7 +432,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
             ) : c.label}
           </th>
         );
-        return c.key === "status" ? [th, ...lineThs()] : [th];
+        return c.key === ancoraLine ? [th, ...lineThs()] : [th];
       })}</tr></thead><tbody>
         {filtered.map((r:any)=>(<tr key={r._vid} style={selected.has(r._vid)?{background:"rgba(0,122,255,0.06)"}:{}}>{podeSelecionar&&<td style={{width:36,padding:"0 8px",position:"sticky",left:0,zIndex:2,background:"var(--bg-primary)"}}><input type="checkbox" aria-label={`Selecionar ${r.ref} ${r.cor}`} checked={selected.has(r._vid)} onChange={()=>toggleSelect(r._vid)} style={{cursor:"pointer"}}/></td>}{COLS.flatMap((c:any)=>[(<td key={c.key} style={{width:c.w,minWidth:c.w,textAlign:c.colType==="number"?"right":"left",...stickyStyle(c.key,false,selected.has(r._vid))}}>
           {c.key==="_ficha"
@@ -444,8 +452,8 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
               ?<InlineCell value={r[c.key]??""} type={c.colType} displayFn={c.colType==="number"?(v:number)=>v>0?String(Math.round(v)):"—":undefined} onChange={v=>updOrder(r,c.key,v)}/>
               :<span className={`text-[13px] px-2.5 py-1.5 block ${c.colType==="number"?"tabnum":""} ${r[c.key]?"":"text-[var(--label-quaternary)]"}`}>{c.colType==="date"&&r[c.key]?String(r[c.key]).split("-").reverse().join("/"):c.colType==="number"&&r[c.key]?String(Math.round(Number(r[c.key]))):r[c.key]||"—"}</span>)
           :<span className={`text-[13px] px-2.5 py-1 block ${r[c.key]?"":"text-[var(--label-quaternary)]"}`}>{r[c.key]||"—"}</span>}
-        </td>), ...(c.key === "status" ? lineTds(r) : [])])}</tr>))}
-        {filtered.length===0&&<tr><td colSpan={COLS.length+LINE_COLS.length+(podeSelecionar?1:0)} className="py-16 text-center text-[var(--label-tertiary)]">Nenhuma variante</td></tr>}
+        </td>), ...(c.key === ancoraLine ? lineTds(r) : [])])}</tr>))}
+        {filtered.length===0&&<tr><td colSpan={COLS.length+LINES_VIS.length+(podeSelecionar?1:0)} className="py-16 text-center text-[var(--label-tertiary)]">Nenhuma variante</td></tr>}
       </tbody></table></ScrollTable>
       {addCor && (
         <div className="fixed inset-0 z-[9998] flex items-center justify-center p-4 bg-black/40 backdrop-blur-[4px]" onClick={() => !addCor.salvando && setAddCor(null)}>

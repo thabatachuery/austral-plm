@@ -1,6 +1,7 @@
 "use client";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import ColecaoPills from "@/components/ui/ColecaoPills";
+import { useColunas } from "@/components/ui/ColunasMenu";
 import COLUMNS from "@/lib/columns";
 import { fetchRanking, type RankingDados, type RankingItem } from "@/lib/linx-client";
 import MultiSelect, { normalizarFiltros, comFiltro } from "@/components/ui/MultiSelect";
@@ -108,6 +109,19 @@ export default function RankingView({ modo, rows, temporadasPorRef = {} }: Props
   const [painelFiltros, setPainelFiltros] = useState(false);
   const [limite, setLimite] = useState(PAGINA);
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
+  // Colunas da visão lista (menu "Colunas"); # e Referência (com foto) fixas.
+  const { visivel, menu } = useColunas(`plm_cols_ranking_${modo}`, [
+    { key: "pos", label: "#" },
+    { key: "ref", label: "Referência" },
+    { key: "grupo", label: "Grupo" },
+    { key: "principal", label: modo === "vendas" ? "Vendido" : "Estoque" },
+    { key: "barra", label: "Barra" },
+    { key: "apoio", label: modo === "vendas" ? "Estoque" : "Vendido" },
+    { key: "fut", label: "Futuro" },
+    ...(modo === "estoque" ? [{ key: "total", label: "Total" }] : []),
+    { key: "cor", label: `Cor que mais ${modo === "vendas" ? "vende" : "tem"}` },
+    { key: "loja", label: `Loja que mais ${modo === "vendas" ? "vende" : "tem"}` },
+  ], ["pos", "ref"]);
   // Card ampliado (clique no card ou na linha da lista).
   const [ampliado, setAmpliado] = useState<{ it: RankingItem; pos: number } | null>(null);
   useEffect(() => {
@@ -363,10 +377,10 @@ export default function RankingView({ modo, rows, temporadasPorRef = {} }: Props
       <table className="w-full text-[12px]" style={{ minWidth: 760 }}>
         <thead>
           <tr className="text-[10px] uppercase tracking-[0.04em] text-[var(--label-tertiary)] text-left">
-            <th className="px-3 py-2 w-10">#</th><th className="py-2" colSpan={2}>Referência</th><th className="py-2">Grupo</th>
-            <th className="py-2 text-right">{nomePrincipal}</th><th className="py-2 w-[18%]"></th>
-            <th className="py-2 text-right">{nomeApoio}</th><th className="py-2 text-right">Futuro</th>{modo === "estoque" && <th className="py-2 text-right">Total</th>}
-            <th className="py-2 pl-4">Cor que mais {modo === "vendas" ? "vende" : "tem"}</th><th className="py-2 pr-3">Loja que mais {modo === "vendas" ? "vende" : "tem"}</th>
+            {visivel("pos") && <th className="px-3 py-2 w-10">#</th>}{visivel("ref") && <th className="py-2" colSpan={2}>Referência</th>}{visivel("grupo") && <th className="py-2">Grupo</th>}
+            {visivel("principal") && <th className="py-2 text-right">{nomePrincipal}</th>}{visivel("barra") && <th className="py-2 w-[18%]"></th>}
+            {visivel("apoio") && <th className="py-2 text-right">{nomeApoio}</th>}{visivel("fut") && <th className="py-2 text-right">Futuro</th>}{modo === "estoque" && visivel("total") && <th className="py-2 text-right">Total</th>}
+            {visivel("cor") && <th className="py-2 pl-4">Cor que mais {modo === "vendas" ? "vende" : "tem"}</th>}{visivel("loja") && <th className="py-2 pr-3">Loja que mais {modo === "vendas" ? "vende" : "tem"}</th>}
           </tr>
         </thead>
         <tbody>
@@ -376,16 +390,16 @@ export default function RankingView({ modo, rows, temporadasPorRef = {} }: Props
             const p = principal(it);
             return (
               <tr key={it.ref} className="border-t border-[var(--separator)] cursor-pointer hover:bg-[var(--bg-secondary)]" onClick={() => setAmpliado({ it, pos: inicio + i + 1 })}>
-                <td className="px-3 py-1.5 font-bold" style={{ color: inicio + i < 3 ? cor : undefined }}>{inicio + i + 1}</td>
-                <td className="py-1.5 w-[42px]"><Foto refProd={it.ref} tamanho={32} /></td>
-                <td className="py-1.5 pl-2"><div className="font-semibold">{it.ref}</div><div className="text-[var(--label-secondary)] truncate max-w-[220px]">{it.desc}</div></td>
-                <td className="py-1.5 text-[var(--label-secondary)]">{campo(it, "grupo")}</td>
-                <td className="py-1.5 text-right font-bold tabular-nums" style={{ color: cor }}>{n(p)}</td>
-                <td className="py-1.5 pl-2"><div className="h-1.5 rounded-full bg-[var(--bg-secondary)]"><div className="h-full rounded-full" style={{ width: `${(p / maxPrincipal) * 100}%`, background: cor }} /></div></td>
-                <td className="py-1.5 text-right tabular-nums">{modo === "estoque" && !vendasOk ? "—" : n(apoio(it))}</td>
-                <td className="py-1.5 text-right tabular-nums">{n(it.fut)}</td>{modo === "estoque" && <td className="py-1.5 text-right tabular-nums font-semibold">{n(it.est + it.fut)}</td>}
-                <td className="py-1.5 pl-4 truncate max-w-[160px]">{topCor ? `${cores[topCor[0]] || topCor[0]} (${n(topCor[1])})` : "—"}</td>
-                <td className="py-1.5 pr-3 truncate max-w-[180px]">{topLoja ? `${topLoja[0]} (${n(topLoja[1])})` : "—"}</td>
+                {visivel("pos") && <td className="px-3 py-1.5 font-bold" style={{ color: inicio + i < 3 ? cor : undefined }}>{inicio + i + 1}</td>}
+                {visivel("ref") && <td className="py-1.5 w-[42px]"><Foto refProd={it.ref} tamanho={32} /></td>}
+                {visivel("ref") && <td className="py-1.5 pl-2"><div className="font-semibold">{it.ref}</div><div className="text-[var(--label-secondary)] truncate max-w-[220px]">{it.desc}</div></td>}
+                {visivel("grupo") && <td className="py-1.5 text-[var(--label-secondary)]">{campo(it, "grupo")}</td>}
+                {visivel("principal") && <td className="py-1.5 text-right font-bold tabular-nums" style={{ color: cor }}>{n(p)}</td>}
+                {visivel("barra") && <td className="py-1.5 pl-2"><div className="h-1.5 rounded-full bg-[var(--bg-secondary)]"><div className="h-full rounded-full" style={{ width: `${(p / maxPrincipal) * 100}%`, background: cor }} /></div></td>}
+                {visivel("apoio") && <td className="py-1.5 text-right tabular-nums">{modo === "estoque" && !vendasOk ? "—" : n(apoio(it))}</td>}
+                {visivel("fut") && <td className="py-1.5 text-right tabular-nums">{n(it.fut)}</td>}{modo === "estoque" && visivel("total") && <td className="py-1.5 text-right tabular-nums font-semibold">{n(it.est + it.fut)}</td>}
+                {visivel("cor") && <td className="py-1.5 pl-4 truncate max-w-[160px]">{topCor ? `${cores[topCor[0]] || topCor[0]} (${n(topCor[1])})` : "—"}</td>}
+                {visivel("loja") && <td className="py-1.5 pr-3 truncate max-w-[180px]">{topLoja ? `${topLoja[0]} (${n(topLoja[1])})` : "—"}</td>}
               </tr>
             );
           })}
@@ -468,6 +482,8 @@ export default function RankingView({ modo, rows, temporadasPorRef = {} }: Props
           <button onClick={() => setVisual("cards")} className={`px-3 py-2 ${visual === "cards" ? "bg-[var(--label-primary)] text-[var(--bg-primary)] font-semibold" : "text-[var(--label-secondary)]"}`}>Cards</button>
           <button onClick={() => setVisual("lista")} className={`px-3 py-2 ${visual === "lista" ? "bg-[var(--label-primary)] text-[var(--bg-primary)] font-semibold" : "text-[var(--label-secondary)]"}`}>Lista</button>
         </div>
+        {/* Colunas só existem na visão lista */}
+        {visual === "lista" && menu}
       </div>
 
       {painelFiltros && (

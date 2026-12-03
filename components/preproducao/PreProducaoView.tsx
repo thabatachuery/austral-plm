@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import ColecaoPills from "@/components/ui/ColecaoPills";
 import { fetchControleFluxo, upsertControleFluxo, fetchLaudosPPTodos, fetchPedidosProducao, fetchFichaResolvida, criarLaudoPPPedido, upsertLaudoPPPedido, avisarPreRecebida, type LaudoPPPedido } from "@/lib/db";
 import { subscribeRealtime } from "@/lib/realtime";
+import { useColunas } from "@/components/ui/ColunasMenu";
 import type { TemporadasPorRef } from "@/lib/colecao";
 import { STATUS_ESTILO, STATUS_PRE_PRODUCAO_COLORS, STATUS_PP_LIBERADA_ANTES } from "@/lib/constants";
 import { juntarPedidos, mesclarFontes, fmtBR, hojeISO, pillPreRecebida, LAUDO_ATRASADO, DIAS_UTEIS_LAUDO, SITUACAO_PP, PRODUCAO_PP, type PedidoPP, type PedidoListaPP, type SituacaoPP } from "@/lib/preproducao";
@@ -112,6 +113,19 @@ type Props = { rows: any[]; onOpenLaudo: (row: any) => void; temporadasPorRef?: 
 // Coleções da ref: a do produto + as temporadas em que tem ficha (clássicos).
 const colecoesDaRef = (r: any, temps: TemporadasPorRef) => Array.from(new Set([r.colecao || "—", ...(temps[r.ref] || [])]));
 
+// Colunas da lista (menu "Colunas"). Laudo e Referência ficam sempre visíveis.
+const COLS = [
+  { key: "laudo", label: "Laudo" },
+  { key: "ref", label: "Referência" },
+  { key: "desc", label: "Descrição" },
+  { key: "colecao", label: "Coleção" },
+  { key: "grade", label: "Grade" },
+  { key: "tab_medidas", label: "Tab. medidas" },
+  { key: "fornecedor", label: "Fornecedor" },
+  { key: "pedidos", label: "Pedidos (entrega)" },
+  { key: "status", label: "Status Pré-Produção" },
+];
+
 export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = {} }: Props) {
   const [fluxoMap, setFluxoMap] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
@@ -125,6 +139,7 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
   const [listaPorProduto, setListaPorProduto] = useState<Record<number, PedidoListaPP[]>>({});
   const [linxPorRef, setLinxPorRef] = useState<Record<string, PedidoListaPP[]>>({});
   const [linxErro, setLinxErro] = useState("");
+  const { visivel, menu } = useColunas("plm_cols_preproducao", COLS, ["laudo", "ref"]);
 
   const loadLaudos = () => fetchLaudosPPTodos().then(setLaudos).catch(() => {});
   useEffect(() => {
@@ -397,21 +412,22 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
           {opGrupo.map(o => <option key={o} value={o}>{o}</option>)}
         </select>
         {temFiltro && <button onClick={limpar} className="apple-btn-secondary text-[12px] py-1 px-3">Limpar filtros</button>}
+        {menu}
         <span className="text-[12px] text-[var(--label-tertiary)] ml-auto">{sorted.length} de {elegiveis.length} com produção liberada</span>
       </div>
 
       <ScrollTable>
         <table className="plm-table" style={{ width: "max-content", minWidth: "100%" }}>
           <thead><tr>
-            <th style={{ width: 110 }}>Laudo</th>
-            <th style={{ width: 120 }}>Referência</th>
-            <th style={{ width: 260 }}>Descrição</th>
-            <th style={{ width: 150 }}>Coleção</th>
-            <th style={{ width: 140 }}>Grade</th>
-            <th style={{ width: 180 }}>Tab. medidas</th>
-            <th style={{ width: 160 }}>Fornecedor</th>
-            <th style={{ width: 260 }}>Pedidos (entrega)</th>
-            <th style={{ width: 300 }}>Status Pré-Produção</th>
+            {visivel("laudo") && <th style={{ width: 110 }}>Laudo</th>}
+            {visivel("ref") && <th style={{ width: 120 }}>Referência</th>}
+            {visivel("desc") && <th style={{ width: 260 }}>Descrição</th>}
+            {visivel("colecao") && <th style={{ width: 150 }}>Coleção</th>}
+            {visivel("grade") && <th style={{ width: 140 }}>Grade</th>}
+            {visivel("tab_medidas") && <th style={{ width: 180 }}>Tab. medidas</th>}
+            {visivel("fornecedor") && <th style={{ width: 160 }}>Fornecedor</th>}
+            {visivel("pedidos") && <th style={{ width: 260 }}>Pedidos (entrega)</th>}
+            {visivel("status") && <th style={{ width: 300 }}>Status Pré-Produção</th>}
           </tr></thead>
           <tbody>
             {sorted.map(r => {
@@ -421,16 +437,16 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
               return (
                 <tr key={r.id}>
                   {/* Botão na 1ª coluna: sem precisar rolar a tabela até o fim */}
-                  <td className="text-center px-2">
+                  {visivel("laudo") && <td className="text-center px-2">
                     <button onClick={() => onOpenLaudo(r)} className="apple-btn-secondary text-[12px] py-1 px-3 whitespace-nowrap">Abrir laudo</button>
-                  </td>
-                  <td className="font-medium px-3">{r.ref}</td>
-                  <td className="px-3">{r.desc || "—"}</td>
-                  <td className="px-3">{r.colecao || "—"}</td>
-                  <td className="px-3">{r.grade || "—"}</td>
-                  <td className="px-3">{r.tab_medidas || "—"}</td>
-                  <td className="px-3">{r.fornecedor || "—"}</td>
-                  <td className="px-3 text-[12px] tabnum">
+                  </td>}
+                  {visivel("ref") && <td className="font-medium px-3">{r.ref}</td>}
+                  {visivel("desc") && <td className="px-3">{r.desc || "—"}</td>}
+                  {visivel("colecao") && <td className="px-3">{r.colecao || "—"}</td>}
+                  {visivel("grade") && <td className="px-3">{r.grade || "—"}</td>}
+                  {visivel("tab_medidas") && <td className="px-3">{r.tab_medidas || "—"}</td>}
+                  {visivel("fornecedor") && <td className="px-3">{r.fornecedor || "—"}</td>}
+                  {visivel("pedidos") && <td className="px-3 text-[12px] tabnum">
                     {todos.length ? todos.map(p => {
                       const k = `${r.ref}|${p.laudoId}|${p.numero}|${p.entregaProducao}`;
                       const semPre = p.situacao === "pendente" || p.situacao === "entregue";
@@ -449,8 +465,8 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
                         </div>
                       );
                     }) : <span className="text-[var(--label-quaternary)]">—</span>}
-                  </td>
-                  <td className="px-3">
+                  </td>}
+                  {visivel("status") && <td className="px-3">
                     {peds.length ? <SituacaoRef peds={peds} /> : (
                     <div className="flex items-center gap-2">
                       <StatusPPPill status={st} />
@@ -466,12 +482,12 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
                     )}
                     {/* Liberada antes do PLM: mostra se a produção já foi entregue / tem pedido no Linx. */}
                     {st === STATUS_PP_LIBERADA_ANTES && !peds.length && <div className="mt-1"><ProducaoRef peds={todos} /></div>}
-                  </td>
+                  </td>}
                 </tr>
               );
             })}
             {sorted.length === 0 && (
-              <tr><td colSpan={9}className="py-16 text-center text-[var(--label-tertiary)]">
+              <tr><td colSpan={COLS.filter(c => visivel(c.key)).length} className="py-16 text-center text-[var(--label-tertiary)]">
                 Nenhuma referência com produção liberada{temFiltro ? " para esses filtros" : ""}.
               </td></tr>
             )}
