@@ -1,5 +1,6 @@
 "use client";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import COLUMNS from "@/lib/columns";
 import { fetchRanking, type RankingDados, type RankingItem } from "@/lib/linx-client";
 import MultiSelect, { normalizarFiltros, comFiltro } from "@/components/ui/MultiSelect";
@@ -440,6 +441,9 @@ export default function RankingView({ modo, rows, temporadasPorRef = {} }: Props
         {recorteAtivo && <span className="text-[11px] text-[var(--label-tertiary)]">Estoque e venda só dessas filiais · o futuro (pedidos) não tem filial e segue inteiro</span>}
       </div>
 
+      {/* Coleção na barra do topo, como nas outras telas (inclui as do Linx). */}
+      <ColecaoPills colecoes={[...(opcoes.colecao || [])].sort((a, b) => b.localeCompare(a, "pt-BR", { numeric: true }))} ativas={fl.colecao || []} onChange={v => setFiltro("colecao", v)} />
+
       {/* Busca, filtros, agrupamento, visual */}
       <div className="flex gap-2 mb-3 flex-wrap items-center">
         <div className="relative flex-1 min-w-0 sm:min-w-[240px]">
@@ -473,7 +477,7 @@ export default function RankingView({ modo, rows, temporadasPorRef = {} }: Props
             {filtrosAtivos > 0 && <button onClick={() => setFl({})} className="text-[12px] text-[var(--system-blue)] font-medium">Limpar todos</button>}
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
-            {FILTROS.map(f => (
+            {FILTROS.filter(f => f.key !== "colecao").map(f => (
               <div key={f.key}>
                 <label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">{f.label}</label>
                 <MultiSelect value={fl[f.key] || []} options={opcoes[f.key] || []} onChange={v => setFiltro(f.key, v)} className="text-[12px] py-1.5" />

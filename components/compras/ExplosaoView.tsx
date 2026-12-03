@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useMemo } from "react";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import { fetchExplosaoData, avancarFluxoDaEtapa } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
 import { nomeUsuario } from "@/lib/utils";
@@ -393,6 +394,7 @@ export default function ExplosaoView({ comprasRows, variantes, temporadasPorRef 
         </div>
       </div>
 
+      <ColecaoPills colecoes={colecoesComTemporadas(comprasRows, temporadasPorRef)} ativas={flColecao} onChange={setFlColecao} />
       {/* Filters */}
       <div className="apple-card p-4 mb-4 bg-[var(--bg-secondary)]">
         <div className="flex items-center justify-between mb-3">
@@ -409,7 +411,7 @@ export default function ExplosaoView({ comprasRows, variantes, temporadasPorRef 
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar ref ou descrição…"
             className="apple-input w-full text-[12px] py-1.5" style={{ paddingLeft: 28 }} />
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
           <div>
             <label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">Fornecedor (Produto)</label>
             <MultiSelect value={flFornProd} options={uv("fornecedor")} onChange={setFlFornProd} todos="Todos" className="text-[12px] py-1.5" />
@@ -417,10 +419,6 @@ export default function ExplosaoView({ comprasRows, variantes, temporadasPorRef 
           <div>
             <label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">Status Atual</label>
             <MultiSelect value={flStatus} options={statusOpts} onChange={setFlStatus} todos="Todos" className="text-[12px] py-1.5" />
-          </div>
-          <div>
-            <label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">Coleção</label>
-            <MultiSelect value={flColecao} options={colecoesComTemporadas(comprasRows, temporadasPorRef)} onChange={setFlColecao} todos="Todas" className="text-[12px] py-1.5" />
           </div>
           <div>
             <label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">Fornecedor de Aviamento</label>

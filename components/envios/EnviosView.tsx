@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import { fetchCadastros, fetchEnvios, criarEnvio, addEnvioArquivos, setEnvioAtivo, removeEnvio, type Envio } from "@/lib/db";
 import { uploadArquivoEmPartes, deleteImage } from "@/lib/storage";
 import { urlsDasPartes } from "@/lib/arquivo-partes";
@@ -218,8 +219,8 @@ export default function EnviosView() {
         </div>
       )}
 
+      <ColecaoPills colecoes={[...(cad.colecao || [])].sort((a: string, b: string) => b.localeCompare(a, "pt-BR", { numeric: true }))} ativas={fColecao} onChange={setFColecao} />
       <div className="flex gap-2 flex-wrap mb-4">
-        <div className="min-w-[180px]"><MultiSelect value={fColecao} options={cad.colecao || []} onChange={setFColecao} todos="Todas as coleções" /></div>
         <div className="min-w-[180px]"><MultiSelect value={fEstagio} options={[...ESTAGIOS]} onChange={setFEstagio} todos="Todos os estágios" /></div>
         <div className="min-w-[200px]"><MultiSelect value={fFornecedor} options={cad.fornecedor || []} onChange={setFFornecedor} todos="Todos os fornecedores" /></div>
         <input className={`${inp} flex-1 min-w-[180px]`} value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar por referência, arquivo ou fornecedor..." />

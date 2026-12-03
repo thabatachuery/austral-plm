@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import { fetchMapaColecao } from "@/lib/db";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
 import { exportMapaColecaoPDF } from "@/lib/export-pdf-mapa";
@@ -45,7 +46,6 @@ const FILTER_FIELDS: { key: string; label: string; text?: true }[] = [
   { key: "forn_tecido",  label: "Forn. Tecido" },
   { key: "status",       label: "Status" },
   { key: "piloto_most",  label: "Piloto / Mostr." },
-  { key: "colecao",      label: "Coleção" },
   { key: "grupo",        label: "Grupo" },
   { key: "subgrupo",     label: "Subgrupo" },
   { key: "operacao",     label: "Operação" },
@@ -345,6 +345,8 @@ export default function MapaColecaoView({ rows: _rows, temporadasPorRef = {} }: 
         </div>
       )}
 
+      {/* Coleção na barra do topo, como no Desenvolvimento */}
+      <ColecaoPills colecoes={optionsFor.colecao || []} ativas={filters.colecao || []} onChange={v => setFilter("colecao", v)} />
       {/* ── Toolbar (row 1) ── */}
       <div style={{
         display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",

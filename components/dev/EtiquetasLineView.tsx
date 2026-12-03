@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import { createPortal } from "react-dom";
 import { fetchTecidos, marcarEtiquetasImpressas, desmarcarEtiquetasImpressas } from "@/lib/db";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -75,7 +76,6 @@ const fmtDataCurta = (iso: string) => { const d = new Date(iso); return isNaN(d.
 const CUSTO_KEYS = new Set(["status_preco", "status_compras", "custo_inicial", "markup_inicial", "_varejo_ini", "preco_target", "_markup_target", "custo_final", "_markup_final", "varejo_final"]);
 const FILTER_FIELDS = [
   { key: "status",       label: "Status" },
-  { key: "colecao",      label: "Coleção" },
   { key: "grupo",        label: "Grupo" },
   { key: "subgrupo",     label: "Subgrupo" },
   { key: "fornecedor",   label: "Fornecedor" },
@@ -632,6 +632,8 @@ setTecidoCompMap(map);
 
       <div style={{ padding: "0 0 40px" }}>
 
+        {/* Coleção na barra do topo, como no Desenvolvimento */}
+        <ColecaoPills colecoes={optionsFor.colecao || []} ativas={filters.colecao || []} onChange={v => setFilter("colecao", v)} />
         {/* ── Toolbar ── */}
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
           padding: "12px 0", marginBottom: filtersOpen ? 0 : 16,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import type { CalendarioTarefa } from "@/lib/db";
 import { lerCalendarioPlanilha, type CalendarioPlanilha, type LinhaPlanilha } from "@/lib/calendario-planilha";
 import { salvarCalendarioPlanilha, carregarCalendarioPlanilha } from "@/lib/storage";
@@ -97,7 +98,7 @@ export default function CalendarioView() {
 
   const linhas = cal?.linhas || [];
   const semanas = cal?.semanas || [];
-  const colecoes = useMemo(() => Array.from(new Set(linhas.map(l => l.colecao).filter(Boolean))).sort(), [linhas]);
+  const colecoes = useMemo(() => (Array.from(new Set(linhas.map(l => l.colecao).filter(Boolean))) as string[]).sort((a, b) => b.localeCompare(a, "pt-BR", { numeric: true })), [linhas]);
   const responsaveis = useMemo(() => Array.from(new Set(linhas.map(l => l.responsavel).filter(Boolean))).sort(), [linhas]);
   const statusOpts = useMemo(() => Array.from(new Set(linhas.map(l => l.status).filter(Boolean))).sort(), [linhas]);
 
@@ -177,14 +178,11 @@ export default function CalendarioView() {
         </div>
 
         {/* Filtros: valem para as três visões */}
+        <ColecaoPills colecoes={colecoes} ativas={filterColecao} onChange={setFilterColecao} />
         <div className="flex flex-wrap gap-3 mb-5 items-end">
           <div className="flex flex-col gap-1 min-w-0">
             <label htmlFor="cal-busca" className="text-[12px] font-semibold uppercase text-[var(--label-tertiary)]">Buscar</label>
             <input id="cal-busca" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Tarefa, coleção, texto da semana…" className="apple-input w-64 max-w-full" />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="cal-col" className="text-[12px] font-semibold uppercase text-[var(--label-tertiary)]">Coleção</label>
-            <div className="w-48"><MultiSelect id="cal-col" value={filterColecao} options={colecoes} onChange={setFilterColecao} todos={`Todas (${colecoes.length})`} /></div>
           </div>
           <div className="flex flex-col gap-1">
             <label htmlFor="cal-resp" className="text-[12px] font-semibold uppercase text-[var(--label-tertiary)]">Responsável</label>

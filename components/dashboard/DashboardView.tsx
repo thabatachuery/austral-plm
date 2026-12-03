@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState, useMemo, useRef } from "react";
+import ColecaoPills from "@/components/ui/ColecaoPills";
+import { colecoesComTemporadas } from "@/lib/colecao";
 import { fetchControleFluxo } from "@/lib/db";
 import { fmtBRL as _fmtBRL } from "@/lib/utils";
 import MultiSelect, { comFiltro } from "@/components/ui/MultiSelect";
@@ -75,16 +77,6 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
   // selecionada OU quando ele tem ficha numa temporada selecionada — escolher
   // INVERNO 27 traz os produtos da coleção e os clássicos com temporada INVERNO 27.
   const [colecoes, setColecoes] = useState<string[]>([]);
-  const [colAberto, setColAberto] = useState(false);
-  const colRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!colAberto) return;
-    const fora = (e: MouseEvent | TouchEvent) => { if (!colRef.current?.contains(e.target as Node)) setColAberto(false); };
-    document.addEventListener("mousedown", fora);
-    document.addEventListener("touchstart", fora);
-    return () => { document.removeEventListener("mousedown", fora); document.removeEventListener("touchstart", fora); };
-  }, [colAberto]);
-  const toggleColecao = (v: string) => setColecoes(p => p.includes(v) ? p.filter(x => x !== v) : [...p, v]);
   // Temporadas em que a ref tem ficha (mesmo sem cor ainda) — ver lib/colecao.
   const temporadasSelecionadas = (ref: string) => (temporadasPorRef[ref] || []).filter(t => colecoes.includes(t));
   const naColecao = (r: any) => !colecoes.length || colecoes.includes(r.colecao) || temporadasSelecionadas(r.ref).length > 0;
@@ -126,7 +118,8 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
   const uv = (k: string) => Array.from(new Set(rows.map((r: any) => r[k]).filter(Boolean))).sort() as string[];
   const sf = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
   const ac = Object.values(fl).filter(v => v.length).length + colecoes.length;
-  const opcoesColecao = Array.from(new Set([...uv("colecao"), ...Object.values(temporadasPorRef).flat()])).sort();
+  // Inclui as temporadas dos clássicos (ver lib/colecao).
+  const opcoesColecao = colecoesComTemporadas(rows, temporadasPorRef);
 
   /* compras rows = rows that have purchase intent (fornecedor set) */
   const comprasRows = useMemo(() => rows.filter((r: any) => r.fornecedor), [rows]);
@@ -275,6 +268,8 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
     items.map(([l, n], i) => ({ label: l, value: n, color: DONUT_SCALE[i % DONUT_SCALE.length] }));
 
   const filterBar = (
+    <>
+    <ColecaoPills colecoes={opcoesColecao} ativas={colecoes} onChange={setColecoes} />
     <div className="dash-card p-4 mb-5">
       <div className="flex items-center justify-between mb-3">
         <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--label-secondary)]">Filtros</span>
@@ -286,27 +281,6 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
         )}
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5">
-        <div ref={colRef} className="relative">
-          <label className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--label-tertiary)] mb-1 block">Coleção</label>
-          <button type="button" onClick={() => setColAberto(o => !o)}
-            className={`apple-select w-full text-[12px] py-1.5 text-left truncate ${colecoes.length ? "!border-[var(--system-blue)] font-semibold" : ""}`}
-            style={colecoes.length ? { background: B50, color: B700 } : {}}>
-            {colecoes.length === 0 ? "Todas" : colecoes.length === 1 ? colecoes[0] : `${colecoes.length} coleções`}
-          </button>
-          {colAberto && (
-            <div className="absolute z-30 mt-1 left-0 min-w-full w-max max-w-[80vw] max-h-72 overflow-y-auto rounded-xl bg-[var(--bg-primary)] border border-[var(--separator-opaque)] shadow-lg py-1">
-              {opcoesColecao.map(v => (
-                <label key={v} className="flex items-center gap-2 px-3 py-2 text-[13px] cursor-pointer hover:bg-[var(--bg-secondary)]">
-                  <input type="checkbox" checked={colecoes.includes(v)} onChange={() => toggleColecao(v)} />
-                  {v}
-                </label>
-              ))}
-              <div className="px-3 pt-2 pb-1 text-[11px] text-[var(--label-tertiary)] border-t border-[var(--separator)] mt-1">
-                Inclui os clássicos que têm ficha na temporada escolhida.
-              </div>
-            </div>
-          )}
-        </div>
         {DEV_FILTERS.map(f => (
           <div key={f.key}>
             <label className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--label-tertiary)] mb-1 block">{f.label}</label>
@@ -316,12 +290,6 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
       </div>
       {ac > 0 && (
         <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-[var(--separator)]">
-          {colecoes.map(v => (
-            <span key={"col-" + v} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-medium" style={{ background: B100, color: B700 }}>
-              <span className="text-[11px]" style={{ color: B400 }}>Coleção:</span>{v}
-              <button onClick={() => toggleColecao(v)} className="hover:opacity-70 leading-none" style={{ color: B400 }}>×</button>
-            </span>
-          ))}
           {Object.entries(fl).map(([k, v]) => {
             if (!v.length) return null;
             const f = DEV_FILTERS.find(x => x.key === k);
@@ -335,6 +303,7 @@ export default function DashboardView({ rows, variantes: variantesTodas, variant
         </div>
       )}
     </div>
+    </>
   );
 
   /* ── Alertas acionáveis ── */

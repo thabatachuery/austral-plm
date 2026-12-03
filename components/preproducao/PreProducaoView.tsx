@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useMemo } from "react";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import { fetchControleFluxo, upsertControleFluxo, fetchLaudosPPTodos, fetchPedidosProducao, fetchFichaResolvida, criarLaudoPPPedido, upsertLaudoPPPedido, avisarPreRecebida, type LaudoPPPedido } from "@/lib/db";
 import { subscribeRealtime } from "@/lib/realtime";
 import type { TemporadasPorRef } from "@/lib/colecao";
@@ -115,7 +116,7 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
   const [fluxoMap, setFluxoMap] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [fColecao, setFColecao] = useState("");
+  const [fColecoes, setFColecoes] = useState<string[]>([]);
   const [fStatus, setFStatus] = useState<"" | Cat>("");
   const [fFornecedor, setFFornecedor] = useState("");
   const [fGrupo, setFGrupo] = useState("");
@@ -248,7 +249,7 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, fluxoMap, temporadasPorRef]);
 
-  const doColecao = useMemo(() => base.filter(r => !fColecao || colecoesDaRef(r, temporadasPorRef).includes(fColecao)), [base, fColecao, temporadasPorRef]);
+  const doColecao = useMemo(() => base.filter(r => !fColecoes.length || colecoesDaRef(r, temporadasPorRef).some(c => fColecoes.includes(c))), [base, fColecoes, temporadasPorRef]);
 
   const resumo = useMemo(() => {
     const c = vazio();
@@ -276,8 +277,8 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doColecao, fStatus, fSit, q, fluxoMap, pedidosPorRef]);
 
-  const temFiltro = !!(q || fColecao || fStatus || fFornecedor || fGrupo || fSit);
-  const limpar = () => { setQ(""); setFColecao(""); setFStatus(""); setFFornecedor(""); setFGrupo(""); setFSit(""); };
+  const temFiltro = !!(q || fColecoes.length || fStatus || fFornecedor || fGrupo || fSit);
+  const limpar = () => { setQ(""); setFColecoes([]); setFStatus(""); setFFornecedor(""); setFGrupo(""); setFSit(""); };
 
   const CARDS_PED: { key: SituacaoPP | "atrasada" | "laudo_atrasado"; label: string; n: number; cor: string; dica: string }[] = [
     { key: "pendente",  label: "Laudos pendentes",            n: resumoPed.pendente,  cor: SITUACAO_PP.pendente.color,  dica: "Pedidos aguardando a pré-produção chegar" },
@@ -291,6 +292,7 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
 
   return (
     <div>
+      <ColecaoPills colecoes={[...opColecao].sort((a, b) => b.localeCompare(a, "pt-BR", { numeric: true }))} ativas={fColecoes} onChange={setFColecoes} />
       {/* Resumo por pedido — clicar filtra a lista */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-3">
         {CARDS_PED.map(c => {
@@ -319,7 +321,7 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
       {/* Resumo geral (respeita coleção, fornecedor e grupo) */}
       <div className="apple-card flex items-center gap-6 px-5 py-4 mb-4 flex-wrap">
         <div>
-          <div className="text-[12px] text-[var(--label-secondary)]">Produção liberada{fColecao ? ` · ${fColecao}` : ""}</div>
+          <div className="text-[12px] text-[var(--label-secondary)]">Produção liberada{fColecoes.length ? ` · ${fColecoes.join(", ")}` : ""}</div>
           <div className="text-[22px] font-bold tabnum tracking-[-0.02em]">{resumo.total - resumo.sem} de {resumo.total} <span className="text-[13px] font-medium text-[var(--label-secondary)]">com pré-produção</span></div>
         </div>
         <div className="flex-1 min-w-[260px]">
@@ -348,9 +350,9 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
           </thead>
           <tbody>
             {porColecao.map(([col, c]) => {
-              const ativo = fColecao === col;
+              const ativo = fColecoes.includes(col);
               return (
-                <tr key={col} onClick={() => setFColecao(ativo ? "" : col)} title={ativo ? "Mostrar todas as coleções" : `Filtrar ${col}`}
+                <tr key={col} onClick={() => setFColecoes(p => ativo ? p.filter(c => c !== col) : [...p, col])} title={ativo ? "Mostrar todas as coleções" : `Filtrar ${col}`}
                   className="cursor-pointer border-t border-[var(--separator)] hover:bg-[var(--bg-secondary)]"
                   style={ativo ? { background: "var(--bg-secondary)" } : undefined}>
                   <td className="px-4 py-2 font-medium whitespace-nowrap">{ativo ? "▸ " : ""}{col}</td>
@@ -382,10 +384,6 @@ export default function PreProducaoView({ rows, onOpenLaudo, temporadasPorRef = 
           <input type="text" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar por referência ou descrição..."
             className="apple-input w-full" style={{ paddingLeft: 28 }} />
         </div>
-        <select value={fColecao} onChange={e => setFColecao(e.target.value)} className="apple-select text-[12px] py-1.5" aria-label="Coleção">
-          <option value="">Todas as coleções</option>
-          {opColecao.map(o => <option key={o} value={o}>{o}</option>)}
-        </select>
         <select value={fStatus} onChange={e => setFStatus(e.target.value as any)} className="apple-select text-[12px] py-1.5" aria-label="Status pré-produção">
           <option value="">Todos os status</option>
           {CATS.map(k => <option key={k.key} value={k.key}>{k.label}</option>)}

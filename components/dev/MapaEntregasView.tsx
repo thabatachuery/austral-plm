@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import ColecaoPills from "@/components/ui/ColecaoPills";
 import { fetchMapaEntregas } from "@/lib/db";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
 import { exportMapaEntregasPDF } from "@/lib/export-pdf-entregas";
@@ -89,7 +90,6 @@ function fmtDate(s: string): string {
 /* ── Filters ── */
 const FILTER_FIELDS = [
   { key: "status",       label: "Status" },
-  { key: "colecao",      label: "Coleção" },
   { key: "grupo",        label: "Grupo" },
   { key: "subgrupo",     label: "Subgrupo" },
   { key: "fornecedor",   label: "Fornecedor" },
@@ -444,6 +444,8 @@ export default function MapaEntregasView({ temporadasPorRef = {} }: { temporadas
         </div>
       )}
 
+      {/* Coleção na barra do topo, como no Desenvolvimento */}
+      <ColecaoPills colecoes={optionsFor.colecao || []} ativas={filters.colecao || []} onChange={v => setFilter("colecao", v)} />
       {/* ── Toolbar ── */}
       <div style={{
         display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
