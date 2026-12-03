@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import FichaPDF from "@/components/ficha/FichaPDF";
 import { carregarFichaParaPDF } from "@/lib/ficha-export";
+import { carregarLines, getMapaLines } from "@/lib/line-store";
+import { coresCanceladas } from "@/lib/line";
 
 type Props = {
   rows: any[];
@@ -48,6 +50,8 @@ export default function FichaExportLote({ rows, sections, onDone }: Props) {
     (async () => {
       const out: any[] = [];
       const falhas: string[] = [];
+      // Cores canceladas no LINE também ficam fora do PDF no lote.
+      await carregarLines(true);
       for (const row of rows) {
         if (cancelado.current) return;
         try { out.push(await carregarFichaParaPDF(row)); }
@@ -113,7 +117,7 @@ export default function FichaExportLote({ rows, sections, onDone }: Props) {
           .printing-pdf é que esconde o resto da tela. */}
       {emImpressao && (
         <div className="print-overlay" ref={overlayRef}>
-          <FichaPDF {...(fichas[idx] as any)} sections={sections} />
+          <FichaPDF {...(fichas[idx] as any)} sections={sections} coresCanceladas={coresCanceladas(getMapaLines(), fichas[idx].row?.id)} />
         </div>
       )}
 

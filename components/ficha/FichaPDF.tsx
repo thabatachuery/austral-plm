@@ -6,6 +6,7 @@ import type { ResultadoPeso } from "@/lib/peso";
 import { fotosParaExibir } from "@/lib/aviamento-fotos";
 import { QRCodeSVG } from "qrcode.react";
 import { custoAviamentosPorPeca } from "@/lib/etiquetas-tamanho";
+import { semCoresCanceladas } from "@/lib/line";
 import { criarTradutor, rotuloProva, rotuloFotosProva, rotuloAnotacoesProva, tituloFichaEstamparia, tituloTecnicas, traduzirPontoMedida } from "@/lib/ficha-i18n";
 
 type Props = {
@@ -31,6 +32,8 @@ type Props = {
   fichasTecido?: { nome: string; paginas: string[] }[];
   // Temporada da ficha aberta (clássicos), impressa junto da coleção.
   temporada?: string | null;
+  // Cores canceladas no LINE: saem do PDF (a coluna da variante inteira).
+  coresCanceladas?: string[];
 };
 
 /* ── Design tokens ── */
@@ -52,7 +55,13 @@ const warnDark = "#6E5200";
 const danger = "#D3342E";
 const white = "#FFFFFF";
 
-export default function FichaPDF({ row, tec, avi, pil, pts, grad, pv, an, img, imgModelo, imgModoMedir, estagio, imgFrente, imgCostas, hasEstamparia, estamparia, pantones, tingimento, obs, statusLib, tecCad, sections, ncm, peso, vcCompras, provaInfo, gradTamanhos = [], gradBase = "", tabTamanhos = [], importado = false, fichasTecido = [], temporada = null }: Props) {
+// Cor cancelada no LINE não vai pro papel: tira a variante de todas as
+// tabelas por posição antes de desenhar (ver lib/line.ts).
+export default function FichaPDF(props: Props) {
+  return <FichaPDFConteudo {...semCoresCanceladas(props, props.coresCanceladas || [])} />;
+}
+
+function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModelo, imgModoMedir, estagio, imgFrente, imgCostas, hasEstamparia, estamparia, pantones, tingimento, obs, statusLib, tecCad, sections, ncm, peso, vcCompras, provaInfo, gradTamanhos = [], gradBase = "", tabTamanhos = [], importado = false, fichasTecido = [], temporada = null }: Props) {
   const sec = sections || { ficha: true, estamparia: true, liberacao: true, graduacao: true };
   // "t" já nomeia o tecido em vários map deste arquivo — o tradutor é "tr".
   const tr = criarTradutor(importado);

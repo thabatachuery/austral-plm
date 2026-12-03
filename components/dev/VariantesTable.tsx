@@ -9,9 +9,18 @@ import ScrollTable from "@/components/ui/ScrollTable";
 import MultiSelect, { comFiltro } from "@/components/ui/MultiSelect";
 import { useToast } from "@/components/ui/Toast";
 import BulkEditBar, { type BulkField } from "@/components/ui/BulkEditBar";
+import COLUMNS from "@/lib/columns";
+import { casaFiltro, VAZIO } from "@/lib/filtros-preco";
+import { useAuth } from "@/lib/auth-context";
+import { nomeUsuario } from "@/lib/utils";
+import { STATUS_ESTILO } from "@/lib/constants";
+import { adicionarCorNaFicha, fetchCadastros, criarAlerta } from "@/lib/db";
+import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
+import { useLines } from "@/lib/line-store";
+import { getLine, LINE_OPCOES, type LineNum } from "@/lib/line";
 
 // Colunas ESTILO
-const VC=[{key:"_ficha",label:"Ficha",w:70},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200}];
+const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200}];
 // Colunas COMPRAS
 const VC_COMPRAS=[
   {key:"_ficha",        label:"Ficha",           w:70 },
@@ -34,9 +43,11 @@ const VC_COMPRAS=[
 // Campos armazenados por variante (não por produto)
 const COMPRA_FIELDS = new Set(["qtd_compra1","pedido1","data_entrega1","qtd_compra2","pedido2","data_entrega2"]);
 
-const FK=["grupo","subgrupo","status","tecido","fornecedor","cor","colecao","estilista","linha"];
+// Estilo: os mesmos filtros do Desenvolvimento, mais Cor, Coleção e os LINEs.
+const FC_DEV = COLUMNS.filter(c => (c.type === "select" && c.cad && c.key !== "colecao") || c.key === "forn_tecido");
+const FK=["cor","colecao",...FC_DEV.map(c=>c.key),"line1_status","line2_status"];
 const FK_COMPRAS=["grupo","status","status_compras","fornecedor","cor","colecao"];
-const FL:Record<string,string>={grupo:"Grupo",subgrupo:"Subgrupo",status:"Status",status_compras:"Status Compras",tecido:"Tecido",fornecedor:"Fornecedor",cor:"Cor",colecao:"Coleção",estilista:"Estilista",linha:"Linha"};
+const FL:Record<string,string>={...Object.fromEntries(FC_DEV.map(c=>[c.key,c.label])),status:"Status",status_compras:"Status Compras",cor:"Cor",colecao:"Coleção",line1_status:"LINE 1",line2_status:"LINE 2"};
 const SP:Record<string,string>={"MOSTRUÁRIO LIBERADO":"pill-green","PRODUÇÃO LIBERADA":"pill-blue","DESENVOLVIMENTO":"pill-orange","REPILOTANDO PRODUÇÃO":"pill-orange","CANCELADO":"pill-red"};
 const SC_STYLE:Record<string,{bg:string;color:string}>={
   "PEDIDO MOST. COLOCADO":     {bg:"#FDEBDD",  color:"#8A3A08"},
@@ -54,9 +65,11 @@ type Props={
   compras?:boolean;
   setRows?:(fn:any)=>void;
   canEditOrders?:boolean;
+  // Recarrega as variantes depois do "+ Cor" (sem esperar o realtime).
+  onVariantesMudaram?:()=>void;
 };
 
-export default function VariantesTable({rows, variantes, variantesPorColecao={}, onOpenFicha, readOnly=false, compras=false, setRows, canEditOrders=false}:Props){
+export default function VariantesTable({rows, variantes, variantesPorColecao={}, onOpenFicha, readOnly=false, compras=false, setRows, canEditOrders=false, onVariantesMudaram}:Props){
   const COLS = compras ? VC_COMPRAS : VC;
 
   // ── Compra data: fetched per-variant, stored locally ──────────────────
@@ -75,6 +88,35 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   }, [compras]);
 
   const { error: showError, success: showSuccess, Container: ToastContainer } = useToast();
+
+  // ── LINE por cor e botão "+ Cor" (só no Estilo) ──────────────────────
+  const { user } = useAuth();
+  const isAdmin = user?.app_metadata?.role === "admin";
+  const perms: Record<string, boolean> = user?.app_metadata?.permissions || {};
+  const lines = useLines();
+  const canEditLine = !readOnly && !compras && (isAdmin || perms["line"] === true);
+  const podeAddCor = !readOnly && !compras;
+  const [corOpts, setCorOpts] = useState<string[]>([]);
+  const [addCor, setAddCor] = useState<{ row: any; cor: string; busca: string; salvando: boolean } | null>(null);
+  useEffect(() => {
+    if (!podeAddCor) return;
+    fetchCadastros().then((c: any) => setCorOpts(c?.cor || [])).catch(() => {});
+  }, [podeAddCor]);
+  const confirmarAddCor = async () => {
+    if (!addCor?.cor) return;
+    const r = addCor.row;
+    setAddCor(a => a && { ...a, salvando: true });
+    const res = await adicionarCorNaFicha(r.ref, addCor.cor, r._temporada || null);
+    if (res.erro) { showError(res.erro); setAddCor(a => a && { ...a, salvando: false }); return; }
+    // Mesmo aviso que a ficha dá quando muda a cor de um SKU já liberado.
+    const liberados = [STATUS_ESTILO.MOSTARIO_LIBERADO, STATUS_ESTILO.PRODUCAO_LIBERADA, STATUS_ESTILO.REPILOTANDO_PRODUCAO] as string[];
+    if (user && liberados.includes(r.status)) {
+      criarAlerta({ produtoRef: r.ref, categoria: "COR", campo: "Cores — tecido principal (+ Cor nas Variantes)", valorAnterior: (res.coresAntes || []).join(", "), valorNovo: (res.coresDepois || []).join(", "), statusProduto: r.status, alteradoPorNome: nomeUsuario(user), alteradoPorUserId: user.id });
+    }
+    showSuccess(`${addCor.cor} adicionada em ${r.ref}${r._temporada ? ` (${r._temporada})` : ""} — já está na ficha e no PDF`);
+    setAddCor(null);
+    onVariantesMudaram?.();
+  };
 
   // Linx -> qtd / pedido / entrega de cada cor (lib/variante-compras-sync.ts).
   const [linxBusy, setLinxBusy] = useState(false);
@@ -129,7 +171,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   };
 
   const handleExport = () => {
-    const expCols = (COLS as any[]).filter(c => c.key !== "_ficha");
+    const expCols = (COLS as any[]).filter(c => c.key !== "_ficha").flatMap((c: any) => c.key === "status" ? [c, ...LINE_COLS.map(lc => ({ key: lc.key, label: lc.label, colType: lc.campo === "data" ? "date" : undefined }))] : [c]);
     const headers = expCols.map((c:any) => c.label);
     const dataRows = filtered.map((r:any) => expCols.map((c:any) => {
       if (c.key === "cor") return r.cor === "—" ? "" : r.cor;
@@ -184,7 +226,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
           temporadas.forEach(temporada => {
             (porTemporada[temporada] || []).forEach(x => {
               const vc = vcMap[`${p.id}:${x}`] ?? {};
-              o.push({ ...p, cor: x, colecao: temporada, _vid: `${p.ref}-${temporada}-${x}`, ...mkCompraFields(vc) });
+              o.push({ ...p, cor: x, colecao: temporada, _temporada: temporada, _vid: `${p.ref}-${temporada}-${x}`, ...mkCompraFields(vc) });
             });
           });
         }
@@ -201,14 +243,26 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
         }
       }
     });
-    return o;
-  }, [rows, variantes, variantesPorColecao, vcMap]);
+    // LINE da cor; sem LINE próprio, a cor segue o da referência (é esse o
+    // valor que filtra e ordena).
+    return o.map(r => {
+      const x: any = { ...r };
+      ([1, 2] as LineNum[]).forEach(n => {
+        const proprio = r.cor !== "—" ? getLine(lines, r.id, r.cor, n) : undefined;
+        const daRef = getLine(lines, r.id, "", n);
+        x[`line${n}_status`] = proprio?.status || daRef?.status || "";
+        x[`line${n}_data`] = proprio?.data || "";
+        x[`line${n}_obs`] = proprio?.obs || "";
+      });
+      return x;
+    });
+  }, [rows, variantes, variantesPorColecao, vcMap, lines]);
 
   const filtered = useMemo(() => {
     let r = vr;
     Object.entries(fl).forEach(([k,v]) => {
       if (!v.length) return;
-      r = r.filter(x => v.includes(x[k]));
+      r = r.filter(x => casaFiltro(x, k, v));
     });
     if(q){ const s=q.toLowerCase(); r=r.filter(x=>(x.ref+x.desc+x.cor+x.tecido+x.composicao+x.fornecedor).toLowerCase().includes(s)); }
     if (sort) {
@@ -221,7 +275,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     return r;
   }, [vr, fl, q, sort]);
 
-  const uv = (k: string): string[] => Array.from(new Set(vr.map(r => r[k]).filter(Boolean))).sort();
+  const uv = (k: string): string[] => k.startsWith("line") ? [...LINE_OPCOES, VAZIO] : Array.from(new Set(vr.map(r => r[k]).filter((v: any) => v && v !== "—"))).sort();
   const sf2 = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
 
   // Alterar em massa: marca as cores e grava o mesmo pedido/qtd/entrega em todas.
@@ -243,6 +297,30 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     else { showSuccess(`${campo.label} alterado em ${ok} variante${ok !== 1 ? "s" : ""}`); setSelected(new Set()); }
   };
 
+  // Colunas LINE logo depois do Status. Cor sem LINE próprio mostra o da
+  // referência tracejado (herdado); a linha "—" (ref sem cor) só mostra.
+  const lineThs = () => LINE_COLS.map((lc, i) => (
+    <th key={lc.key} style={thLineStyle(lc.line, lc.width, i === 0 || LINE_COLS[i - 1].line !== lc.line)}>
+      <button onClick={() => toggleSort(lc.key)} className="inline-flex items-center gap-1 select-none cursor-pointer" style={{ color: "inherit" }}>
+        <span>{lc.label}</span>
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className={sort?.key===lc.key?"opacity-100":"opacity-30"}>
+          {sort?.key===lc.key&&sort?.dir==="desc"?<path d="M6 9l6 6 6-6"/>:<path d="M18 15l-6-6-6 6"/>}
+        </svg>
+      </button>
+    </th>
+  ));
+  const lineTds = (r: any) => LINE_COLS.map((lc, i) => {
+    const semCor = r.cor === "—";
+    const reg = semCor ? undefined : getLine(lines, r.id, r.cor, lc.line);
+    const daRef = getLine(lines, r.id, "", lc.line);
+    const base = { produtoId: r.id, cor: r.cor, line: lc.line, reg, canEdit: canEditLine && !semCor, onErro: (m: string) => showError(m) };
+    const cel = lc.campo === "status" ? <LineStatusCell {...base} herdado={daRef?.status || undefined} />
+      : lc.campo === "data" ? <LineDataCell {...base} />
+      : <LineObsCell {...base} titulo={`${r.ref} — ${r.cor}${r._temporada ? ` (${r._temporada})` : ""}`} />;
+    return <td key={lc.key} style={tdLineStyle(lc.line, lc.width, i === 0 || LINE_COLS[i - 1].line !== lc.line)}>{cel}</td>;
+  });
+  const coresFiltradas = addCor ? corOpts.filter(c => c.toLowerCase().includes(addCor.busca.trim().toLowerCase())) : [];
+
   return (
     <div>
       <div className="flex gap-2 mb-3 flex-wrap items-center">
@@ -260,10 +338,10 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
 
       <div className="flex items-baseline gap-3 mb-4"><span className="text-[28px] font-bold tabnum tracking-[-0.03em]">{filtered.length}</span><span className="text-[14px] text-[var(--label-secondary)]">variante{filtered.length!==1&&"s"}</span>{ac>0&&<span className="text-[12px] text-[var(--label-tertiary)]">de {vr.length}</span>}<span className="text-[11px] text-[var(--label-quaternary)] ml-auto">Cores cadastradas na ficha técnica</span>{compras&&canEditOrders&&(<button onClick={atualizarDoLinx} disabled={linxBusy} title="Puxa do Linx a quantidade, o número do pedido e a data de entrega de cada cor. Pedido entregue: qtd 0, pedido e data em branco. Também roda sozinho todo dia de manhã." className="apple-btn-secondary text-[12px] py-1.5 px-3 self-center disabled:opacity-50">{linxBusy?"Atualizando…":"↻ Atualizar do Linx"}</button>)}</div>
 
-      <ScrollTable><table className="plm-table" style={{width:"max-content",minWidth:"100%"}}><thead><tr>{podeSelecionar&&<th style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label="Selecionar todas" checked={todosMarcados} onChange={toggleSelectAll} style={{cursor:"pointer"}}/></th>}{COLS.map(c=>{
+      <ScrollTable><table className="plm-table" style={{width:"max-content",minWidth:"100%"}}><thead><tr>{podeSelecionar&&<th style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label="Selecionar todas" checked={todosMarcados} onChange={toggleSelectAll} style={{cursor:"pointer"}}/></th>}{COLS.flatMap(c=>{
         const sortable = c.key !== "_ficha";
         const isActive = sort?.key === c.key;
-        return (
+        const th = (
           <th key={c.key} style={{width:c.w,minWidth:c.w}}>
             {sortable ? (
               <button onClick={() => toggleSort(c.key)} className={`inline-flex items-center gap-1 select-none cursor-pointer hover:text-[var(--label-primary)] transition-colors ${isActive ? "text-[var(--system-blue)]" : ""}`}>
@@ -275,10 +353,11 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
             ) : c.label}
           </th>
         );
+        return c.key === "status" ? [th, ...lineThs()] : [th];
       })}</tr></thead><tbody>
-        {filtered.map((r:any)=>(<tr key={r._vid} style={selected.has(r._vid)?{background:"rgba(0,122,255,0.06)"}:{}}>{podeSelecionar&&<td style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label={`Selecionar ${r.ref} ${r.cor}`} checked={selected.has(r._vid)} onChange={()=>toggleSelect(r._vid)} style={{cursor:"pointer"}}/></td>}{COLS.map((c:any)=>(<td key={c.key} style={{width:c.w,minWidth:c.w,textAlign:c.colType==="number"?"right":"left"}}>
+        {filtered.map((r:any)=>(<tr key={r._vid} style={selected.has(r._vid)?{background:"rgba(0,122,255,0.06)"}:{}}>{podeSelecionar&&<td style={{width:36,padding:"0 8px"}}><input type="checkbox" aria-label={`Selecionar ${r.ref} ${r.cor}`} checked={selected.has(r._vid)} onChange={()=>toggleSelect(r._vid)} style={{cursor:"pointer"}}/></td>}{COLS.flatMap((c:any)=>[(<td key={c.key} style={{width:c.w,minWidth:c.w,textAlign:c.colType==="number"?"right":"left"}}>
           {c.key==="_ficha"
-            ?<button onClick={()=>onOpenFicha(r)} className="apple-btn-secondary text-[12px] py-1 px-3">Abrir</button>
+            ?<div style={{display:"flex",gap:4}}><button onClick={()=>onOpenFicha(r)} className="apple-btn-secondary text-[12px] py-1 px-3">Abrir</button>{podeAddCor&&<button onClick={()=>setAddCor({row:r,cor:"",busca:"",salvando:false})} title={`Adicionar cor em ${r.ref}${r._temporada?` (${r._temporada})`:""} sem abrir a ficha`} className="apple-btn-secondary text-[12px] py-1 px-2 whitespace-nowrap">+ Cor</button>}</div>
           :c.key==="status"&&r.status
             ?<StatusPill status={r.status} />
           :c.key==="status_compras"
@@ -290,9 +369,42 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
               ?<InlineCell value={r[c.key]??""} type={c.colType} displayFn={c.colType==="number"?(v:number)=>v>0?String(Math.round(v)):"—":undefined} onChange={v=>updOrder(r,c.key,v)}/>
               :<span className={`text-[13px] px-2.5 py-1.5 block ${c.colType==="number"?"tabnum":""} ${r[c.key]?"":"text-[var(--label-quaternary)]"}`}>{c.colType==="date"&&r[c.key]?String(r[c.key]).split("-").reverse().join("/"):c.colType==="number"&&r[c.key]?String(Math.round(Number(r[c.key]))):r[c.key]||"—"}</span>)
           :<span className={`text-[13px] px-2.5 py-1 block ${r[c.key]?"":"text-[var(--label-quaternary)]"}`}>{r[c.key]||"—"}</span>}
-        </td>))}</tr>))}
-        {filtered.length===0&&<tr><td colSpan={COLS.length+(podeSelecionar?1:0)} className="py-16 text-center text-[var(--label-tertiary)]">Nenhuma variante</td></tr>}
+        </td>), ...(c.key === "status" ? lineTds(r) : [])])}</tr>))}
+        {filtered.length===0&&<tr><td colSpan={COLS.length+LINE_COLS.length+(podeSelecionar?1:0)} className="py-16 text-center text-[var(--label-tertiary)]">Nenhuma variante</td></tr>}
       </tbody></table></ScrollTable>
+      {addCor && (
+        <div className="fixed inset-0 z-[9998] flex items-center justify-center p-4 bg-black/40 backdrop-blur-[4px]" onClick={() => !addCor.salvando && setAddCor(null)}>
+          <div role="dialog" aria-modal="true" className="bg-[var(--bg-primary)] rounded-2xl w-full max-w-[420px] shadow-[0_24px_80px_rgba(0,0,0,0.25)] overflow-hidden" onClick={e => e.stopPropagation()}>
+            <div className="px-5 pt-4 pb-3 border-b border-[var(--separator)]">
+              <div className="text-[16px] font-bold">Adicionar cor</div>
+              <div className="text-[12px] text-[var(--label-secondary)] mt-0.5">{addCor.row.ref} — {addCor.row.desc}{addCor.row._temporada ? ` · ${addCor.row._temporada}` : ""}</div>
+            </div>
+            <div className="px-5 py-3">
+              <input autoFocus value={addCor.busca} onChange={e => setAddCor(a => a && { ...a, busca: e.target.value })} placeholder="Buscar cor…" className="apple-input w-full mb-2" />
+              <div className="max-h-[300px] overflow-y-auto flex flex-col gap-0.5">
+                {coresFiltradas.length === 0 && <div className="text-[13px] text-[var(--label-tertiary)] py-3 text-center">Nenhuma cor encontrada</div>}
+                {coresFiltradas.map(c => {
+                  const pal = COR_PALETTE[c];
+                  const jaTem = vr.some(x => x.id === addCor.row.id && x.cor === c && (x._temporada || null) === (addCor.row._temporada || null));
+                  return (
+                    <button key={c} type="button" disabled={jaTem} onClick={() => setAddCor(a => a && { ...a, cor: c })}
+                      className={`text-left px-2.5 py-2 rounded-lg text-[13px] flex items-center gap-2 ${addCor.cor === c ? "bg-[var(--system-blue)] text-white" : "hover:bg-[var(--bg-secondary)]"} ${jaTem ? "opacity-40 cursor-not-allowed" : ""}`}>
+                      <span style={{ width: 11, height: 11, borderRadius: "50%", flexShrink: 0, background: pal ? pal.bg : "var(--bg-tertiary)", border: "1px solid rgba(0,0,0,0.18)" }} />
+                      <span className="flex-1">{c}</span>
+                      {jaTem && <span className="text-[11px]">já é variante</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] text-[var(--label-tertiary)] mt-2">Entra na próxima variante livre do Tec.01 da ficha e já sai no PDF. Os outros tecidos dessa variante continuam sendo escolhidos na ficha.</div>
+            </div>
+            <div className="px-5 pb-4 flex gap-2.5 justify-end">
+              <button onClick={() => setAddCor(null)} disabled={addCor.salvando} className="apple-btn-secondary">Cancelar</button>
+              <button onClick={confirmarAddCor} disabled={!addCor.cor || addCor.salvando} className="apple-btn-primary disabled:opacity-40">{addCor.salvando ? "Adicionando…" : addCor.cor ? `Adicionar ${addCor.cor}` : "Adicionar"}</button>
+            </div>
+          </div>
+        </div>
+      )}
       <ToastContainer />
     </div>
   );

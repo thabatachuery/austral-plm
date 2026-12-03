@@ -433,6 +433,29 @@ export async function fetchVarianteCompras(): Promise<Record<string, any>> {
   return map;
 }
 
+// ══ LINE 1 / LINE 2 (migration 047) ══
+// cor "" = a referência inteira; cor preenchida = só aquela variante.
+export async function fetchLines(produtoId?: number): Promise<Record<string, any>> {
+  const data = produtoId != null
+    ? ((await sb().from("produto_line").select("*").eq("produto_id", produtoId)).data || [])
+    : await selectAll((de, ate) => sb().from("produto_line").select("*").range(de, ate), "fetchLines");
+  const map: Record<string, any> = {};
+  data.forEach((r: any) => { map[`${r.produto_id}:${r.cor || ""}:${r.line}`] = r; });
+  return map;
+}
+
+export async function upsertLine(produtoId: number, cor: string, line: number, patch: Record<string, any>): Promise<string | null> {
+  const { error } = await sb()
+    .from("produto_line")
+    .upsert({ produto_id: produtoId, cor: cor || "", line, ...patch, atualizado_em: new Date().toISOString() }, { onConflict: "produto_id,cor,line" });
+  if (error) {
+    console.error("upsertLine:", { produtoId, cor, line, patch, error });
+    if (/produto_line/.test(error.message || "") && /does not exist|schema cache/i.test(error.message || "")) return "Falta rodar a migration 047 (LINE) no Supabase.";
+    return error.message || "Erro ao salvar";
+  }
+  return null;
+}
+
 // Pedidos de produção da lista de Variantes, por ref (para os laudos de
 // pré-produção). produtoId restringe a uma referência.
 export async function fetchPedidosProducao(produtoId?: number): Promise<Record<number, PedidoListaPP[]>> {
@@ -1066,6 +1089,42 @@ export async function fetchAllVariantes(): Promise<Record<string, string[]>> {
     t.cores.forEach((c: string) => { if (c && !result[ref].includes(c)) result[ref].push(c); });
   });
   return result;
+}
+
+// Botão "+ Cor" das Variantes: põe a cor na próxima variante livre do Tec.01
+// da ficha (a variante é a cor do Tec.01), sem abrir a ficha. A ficha e o PDF
+// leem dali, então a cor já aparece nos dois. temporada = ficha do clássico;
+// sem ela, a ficha "da coleção" (mesma busca de quando a ficha é aberta).
+export async function adicionarCorNaFicha(ref: string, cor: string, temporada?: string | null): Promise<{ erro: string | null; coresAntes?: string[]; coresDepois?: string[] }> {
+  if (!ref || !cor) return { erro: "Escolha a cor." };
+  let ficha: any = null;
+  try { ficha = await fetchFicha(ref, temporada || null); } catch (e: any) { return { erro: e?.message || "Erro ao ler a ficha" }; }
+  if (!ficha?.id) return { erro: `A referência ${ref} ainda não tem ficha técnica. Abra a ficha uma vez para criá-la.` };
+
+  const { data: tecs, error } = await sb().from("ficha_tecidos").select("id, cores").eq("ficha_id", ficha.id).order("id").limit(1);
+  if (error) return { erro: error.message };
+  const principal = tecs?.[0];
+  if (!principal) return { erro: `A ficha de ${ref} ainda não tem tecido. Escolha o tecido no Desenvolvimento.` };
+
+  const cores: string[] = [...(principal.cores || [])];
+  while (cores.length < 6) cores.push("");
+  if (cores.includes(cor)) return { erro: `${cor} já é variante de ${ref}.` };
+  const livre = cores.findIndex(c => !c);
+  if (livre < 0 || livre > 5) return { erro: `A ficha de ${ref} já tem as 6 variantes preenchidas.` };
+  const coresAntes = cores.filter(Boolean);
+  cores[livre] = cor;
+
+  const { error: e1 } = await sb().from("ficha_tecidos").update({ cores }).eq("id", principal.id);
+  if (e1) return { erro: e1.message };
+
+  // A ficha mostra no mínimo 4 colunas de variante e guarda quantas usa em
+  // estamparia.numVariantes: a 5ª e a 6ª cor só aparecem se esse número subir.
+  const est = ficha.estamparia || {};
+  if (livre + 1 > Math.max(4, Number(est.numVariantes) || 4)) {
+    const { error: e2 } = await sb().from("fichas_tecnicas").update({ estamparia: { ...est, numVariantes: livre + 1 } }).eq("id", ficha.id);
+    if (e2) console.error("adicionarCorNaFicha/numVariantes:", e2);
+  }
+  return { erro: null, coresAntes, coresDepois: cores.filter(Boolean) };
 }
 
 // Fetch season-specific variants for classic refs: ref -> colecao -> cores[]

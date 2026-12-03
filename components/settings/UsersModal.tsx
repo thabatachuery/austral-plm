@@ -24,6 +24,7 @@ const BASE_GROUPS: PermGroup[] = [
 // Permissões ESTILO usam chaves diretas; COMPRAS usam prefixo "compras_"
 const ESTILO_GROUPS: PermGroup[] = [
   ...BASE_GROUPS,
+  { label: "LINE", fields: [{ key: "line", label: "LINE 1 / LINE 2 (status, data, obs. e check) — Desenvolvimento e Variantes" }] },
   { label: "Kanban de Fluxo", fields: [{ key: "fluxo_estilo", label: "Mover cards nas etapas de Estilo" }] },
 ];
 const COMPRAS_BASE = BASE_GROUPS.map(g => ({

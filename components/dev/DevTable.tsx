@@ -26,6 +26,9 @@ import MultiSelect, { normalizarFiltros, comFiltro } from "@/components/ui/Multi
 import FichaExportLote from "@/components/ficha/FichaExportLote";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
 import { STATUS_PRECO_OPTS, STATUS_PRECO_STYLE, PRICE_COLS, getPriceVal, casaFiltro, VAZIO, PREENCHIDO, VAZIA } from "@/lib/filtros-preco";
+import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
+import { useLines } from "@/lib/line-store";
+import { getLine, coresCanceladasNoLine, LINE_OPCOES, type LineNum } from "@/lib/line";
 
 // "2026-03-13" -> "13/03/26" (compacto para a lista de pedidos)
 function fmtDataBR(iso?: string): string {
@@ -66,6 +69,9 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   const canEdit   = (key: string) => isAdmin || perms[permPrefix + key] === true;
   const canAdd    = isAdmin || perms[permPrefix + "can_add"] === true;
   const canDelete = isAdmin || perms[permPrefix + "can_delete"] === true;
+  // LINE 1 / LINE 2: edita só no Estilo › Desenvolvimento (permissão "line").
+  const lines = useLines();
+  const canEditLine = !readOnly && permPrefix !== "compras_" && (isAdmin || perms["line"] === true);
 
   const colsStorageKey = `plm_cols_${permPrefix || "estilo"}`;
   const filtersKey = `plm_filters_${permPrefix || "estilo"}`;
@@ -150,6 +156,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   const toggleCol = (key: string) => setVisibleCols(p => ({ ...p, [key]: !isColVisible(key) }));
   const toggleableCols = [
     ...COLUMNS.filter(c => !ALWAYS_VISIBLE.includes(c.key) && !hiddenColumns.includes(c.key)),
+    ...LINE_COLS,
     ...(permPrefix === "compras_" ? [...COMPRAS_STATUS_COLS, ...PRICE_COLS] : []),
   ];
   const hiddenCount = toggleableCols.filter(c => !isColVisible(c.key)).length;
@@ -164,6 +171,9 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     ? ["link_ficha", "ref", "desc"].map(k => COLUMNS.find(c => c.key === k)!).concat(COLUMNS.filter(c => !["link_ficha", "ref", "desc"].includes(c.key)))
     : [...COLUMNS.filter(c => c.key === "link_ficha"), ...COLUMNS.filter(c => c.key !== "link_ficha")];
   const posPrecos = permPrefix === "compras_" ? "desc" : null;
+  // As colunas LINE vêm logo depois de "Piloto / mostr."; se ela estiver
+  // oculta, depois da próxima visível da lista (a Referência nunca some).
+  const ancoraLine = ["piloto_most", "status", "colecao", "ref"].find(k => isColVisible(k)) || "ref";
   const precoTds = (row: any) => PRICE_COLS.filter(c => isColVisible(c.key)).map(c => {
           const isMult = MULT_KEYS.has(c.key);
           if (c.computed) {
@@ -238,9 +248,22 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
 
   const colecoes = useMemo(() => colecoesComTemporadas(rows, temporadasPorRef), [rows, temporadasPorRef]);
 
+  // Os campos de LINE moram em outra tabela (produto_line); entram na linha só
+  // para filtrar, ordenar e exportar.
+  const rowsL = useMemo(() => rows.map((r: any) => {
+    const o: any = { ...r };
+    ([1, 2] as LineNum[]).forEach(n => {
+      const l = getLine(lines, r.id, "", n);
+      o[`line${n}_status`] = l?.status || "";
+      o[`line${n}_data`] = l?.data || "";
+      o[`line${n}_obs`] = l?.obs || "";
+    });
+    return o;
+  }), [rows, lines]);
+
   const filtered = useMemo(() => {
     // Os recém-criados saem da filtragem e voltam fixados no topo (ver `novos`).
-    let r = novos.size ? rows.filter((x: any) => !novos.has(x.id)) : rows;
+    let r = novos.size ? rowsL.filter((x: any) => !novos.has(x.id)) : rowsL;
     // Clássico com ficha na temporada filtrada também entra (ver lib/colecao).
     if (colecoesAtivas.length) r = r.filter((x: any) => colecoesAtivas.some(c => naColecao(x, c, temporadasPorRef)));
     Object.entries(fl).forEach(([k,v]) => { if(v.length) r = r.filter((x:any) => casaFiltro(x, k, v)); });
@@ -259,8 +282,8 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
       });
     }
     if (!novos.size) return r;
-    return [...rows.filter((x: any) => novos.has(x.id)), ...r];
-  }, [rows, fl, q, sort, colecoesAtivas, novos, temporadasPorRef]);
+    return [...rowsL.filter((x: any) => novos.has(x.id)), ...r];
+  }, [rowsL, fl, q, sort, colecoesAtivas, novos, temporadasPorRef]);
 
   // Edições seguidas na mesma linha são uma coisa só na cabeça de quem faz —
   // ajustar preço, depois fornecedor, depois data é UMA mexida no SKU. Dentro
@@ -459,6 +482,8 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   const sf2 = (k:string,v:string[]) => setFl(p=>comFiltro(p,k,v));
   const filtrosDef: { key: string; label: string; options: string[] }[] = [
     ...FC.filter(c => !hiddenColumns.includes(c.key)).map(c => ({ key: c.key, label: c.label, options: uv(c.key) })),
+    { key: "line1_status", label: "LINE 1", options: [...LINE_OPCOES, VAZIO] },
+    { key: "line2_status", label: "LINE 2", options: [...LINE_OPCOES, VAZIO] },
     ...(permPrefix === "compras_" ? [
       ...COMPRAS_STATUS_COLS.map(sc => ({ key: sc.key, label: sc.label, options: [...sc.opts, ...uv(sc.key).filter(o => !sc.opts.includes(o)), VAZIO] })),
       ...PRICE_COLS.map(pc => ({ key: pc.key, label: pc.label, options: [PREENCHIDO, VAZIA] })),
@@ -469,8 +494,10 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     const visReg  = COLUMNS.filter(c => isColVisible(c.key) && c.type !== "action");
     const visStat = permPrefix === "compras_" ? COMPRAS_STATUS_COLS.filter(c => isColVisible(c.key)) : [];
     const visPrice= permPrefix === "compras_" ? PRICE_COLS.filter(c => isColVisible(c.key)) : [];
+    const visLine = LINE_COLS.filter(c => isColVisible(c.key));
     const headers = [
       ...visReg.map(c => c.label),
+      ...visLine.map(c => c.label),
       ...visStat.map(c => c.label),
       ...visPrice.map(c => c.label),
     ];
@@ -479,6 +506,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
         if (c.type === "readonly") return row[c.key] || "";
         return row[c.key] ?? "";
       }),
+      ...visLine.map(c => c.campo === "data" ? fmtExcelDate(row[c.key]) : (row[c.key] || "")),
       ...visStat.map(c => row[c.key] || ""),
       ...visPrice.map(c => {
         if (c.computed) { const v = getPriceVal(c.key, row); return v !== null ? v : ""; }
@@ -671,6 +699,18 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
             ) : c.label}
           </th>
         );
+        if (c.key === ancoraLine) {
+          return [mainTh, ...LINE_COLS.filter(lc => isColVisible(lc.key)).map((lc, i, arr) => (
+            <th key={lc.key} style={thLineStyle(lc.line, lc.width, i === 0 || arr[i - 1].line !== lc.line)}>
+              <button onClick={() => toggleSort(lc.key)} className="inline-flex items-center gap-1 select-none cursor-pointer" style={{ color: "inherit" }}>
+                <span>{lc.label}</span>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className={sort?.key===lc.key?"opacity-100":"opacity-30"}>
+                  {sort?.key===lc.key&&sort?.dir==="desc"?<path d="M6 9l6 6 6-6"/>:<path d="M18 15l-6-6-6 6"/>}
+                </svg>
+              </button>
+            </th>
+          ))];
+        }
         if (c.key === posPrecos) {
           return [mainTh, ...COMPRAS_STATUS_COLS.filter(sc => isColVisible(sc.key)).map(sc => (
             <th key={sc.key} style={{width:sc.width,minWidth:sc.width}}>
@@ -701,6 +741,21 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
           {COLS_TABELA.filter(c=>isColVisible(c.key)).flatMap(c=>{
           const isSticky = isStickyCol(c.key);
           const mainTd = <td key={c.key} style={{width:c.width,minWidth:c.width,...(isSticky?{position:"sticky",left:stickyLeft[c.key as "ref"|"link_ficha"],zIndex:2,background:"var(--bg-primary)",...(c.key===ultimaSticky?{boxShadow:"2px 0 4px rgba(0,0,0,0.04)"}:{})}:{})}}>{c.type==="action"?<div style={{display:"flex",gap:4}}><button onClick={()=>onOpenFicha(colecaoAtiva&&row.colecao!==colecaoAtiva?{...row,_temporada:colecaoAtiva}:row)} className="apple-btn-secondary text-[12px] py-1 px-3">Abrir</button>{!readOnly&&canAdd&&permPrefix!=="compras_"&&<button onClick={()=>{setCloneSource(row);setCloneRef("");}} title="Clonar SKU" className="apple-btn-secondary text-[12px] py-1 px-2"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg></button>}</div>:c.type==="readonly"?<span className="text-[13px] px-2.5 py-1.5 block text-[var(--label-secondary)]">{row[c.key]||"—"}</span>:(readOnly||permPrefix==="compras_")?<span style={{fontSize:13,padding:"6px 10px",display:"block",color:"var(--label-secondary)"}}>{row[c.key]||"—"}</span>:canEdit(c.key)?<InlineCell value={row[c.key]} type={c.type} options={c.cad?opts(c.cad):undefined} isStatus={c.key==="status"} onChange={v=>upd(row.id,c.key,v)}/>:<span style={{fontSize:13,padding:"6px 10px",display:"block",color:"var(--label-tertiary)",cursor:"default"}} title="Sem permissão para editar">{row[c.key]||"—"}</span>}</td>;
+          if (c.key === ancoraLine) {
+            return [mainTd, ...LINE_COLS.filter(lc => isColVisible(lc.key)).map((lc, i, arr) => {
+              const reg = getLine(lines, row.id, "", lc.line);
+              const base = { produtoId: row.id, cor: "", line: lc.line, reg, canEdit: canEditLine, onErro: (m: string) => showError(m) };
+              let cel: React.ReactNode;
+              if (lc.campo === "status") {
+                const canc = coresCanceladasNoLine(lines, row.id, lc.line);
+                const extra = canc.length ? <span className="text-[11px] font-semibold text-[#A8221D] whitespace-nowrap" title={`Canceladas no LINE ${lc.line}: ${canc.join(", ")}`}>{canc.length} cor{canc.length > 1 ? "es" : ""} canc.</span> : null;
+                cel = <LineStatusCell {...base} statusProduto={row.status} extra={extra}
+                  onStatusProduto={novo => setRows((p: any[]) => p.map((r: any) => r.id === row.id ? { ...r, status: novo } : r))} />;
+              } else if (lc.campo === "data") cel = <LineDataCell {...base} />;
+              else cel = <LineObsCell {...base} titulo={`${row.ref} — ${row.desc || ""}`} />;
+              return <td key={lc.key} style={tdLineStyle(lc.line, lc.width, i === 0 || arr[i - 1].line !== lc.line)}>{cel}</td>;
+            })];
+          }
           if (c.key === posPrecos) {
             return [mainTd, ...COMPRAS_STATUS_COLS.filter(sc => isColVisible(sc.key)).map(sc => {
               const sv = row[sc.key] || "";
