@@ -232,12 +232,12 @@ const EN: Record<string, string> = {
   "Valores em vermelho excedem a tolerância. Verificar antes de iniciar a produção completa.":
     "Values in red exceed tolerance. Please check before starting bulk production.",
   "ATENÇÃO — LIBERADO COM RESTRIÇÃO": "WARNING — APPROVED WITH COMMENTS",
-  "CONFERIR E CORRIGIR as medidas e os comentários da última prova de roupa.":
-    "CHECK AND CORRECT the measurements and comments from the last fitting.",
-  "A tabela de graduação é como a PRÉ-PRODUÇÃO e a PRODUÇÃO devem ser entregues.":
-    "The grading chart is how the PRE-PRODUCTION and PRODUCTION samples must be delivered.",
-  "Se as alterações solicitadas não forem feitas, a peça pode ser devolvida.":
-    "If the requested changes are not made, the garment may be returned.",
+  "CONFERIR E CORRIGIR as medidas e comentários conforme a última prova de roupa.":
+    "CHECK AND CORRECT the measurements and comments according to the last fitting.",
+  "A tabela de graduação é como a PRÉ PRODUÇÃO e PRODUÇÃO devem ser entregues - SE ATENTAR ÀS MEDIDAS E TOLERÂNCIAS":
+    "The grading chart is how the PRE-PRODUCTION and PRODUCTION must be delivered - PAY ATTENTION TO MEASUREMENTS AND TOLERANCES",
+  "Se as alterações solicitadas não forem feitas, a produção pode ser recusada":
+    "If the requested changes are not made, the production may be rejected",
   "ATENÇÃO — REPROVADO — AGUARDANDO REPILOTAGEM": "WARNING — NOT APPROVED — AWAITING NEW SAMPLE",
   "Corrigir conforme as medidas e os comentários da última prova de roupa.":
     "Correct according to the measurements and comments from the last fitting.",

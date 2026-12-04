@@ -1125,9 +1125,9 @@ function AvisoLiberacao({ statusLib, tr }: { statusLib?: string; tr: (s: string)
         {restricao ? <>⚠ {tr("ATENÇÃO — LIBERADO COM RESTRIÇÃO")}</> : <>✗ {tr("ATENÇÃO — REPROVADO — AGUARDANDO REPILOTAGEM")}</>}
       </div>
       {restricao ? (<>
-        <div style={linha}>{tr("CONFERIR E CORRIGIR as medidas e os comentários da última prova de roupa.")}</div>
-        <div style={linha}>{tr("A tabela de graduação é como a PRÉ-PRODUÇÃO e a PRODUÇÃO devem ser entregues.")}</div>
-        <div style={{ ...linha, fontWeight: 600 }}>{tr("Se as alterações solicitadas não forem feitas, a peça pode ser devolvida.")}</div>
+        <div style={linha}>{tr("CONFERIR E CORRIGIR as medidas e comentários conforme a última prova de roupa.")}</div>
+        <div style={linha}>{tr("A tabela de graduação é como a PRÉ PRODUÇÃO e PRODUÇÃO devem ser entregues - SE ATENTAR ÀS MEDIDAS E TOLERÂNCIAS")}</div>
+        <div style={{ ...linha, fontWeight: 600 }}>{tr("Se as alterações solicitadas não forem feitas, a produção pode ser recusada")}</div>
       </>) : (<>
         <div style={linha}>{tr("Corrigir conforme as medidas e os comentários da última prova de roupa.")}</div>
         <div style={linha}>{tr("A GRADUAÇÃO COM TODOS OS TAMANHOS só será liberada mediante a LIBERAÇÃO DA PRODUÇÃO.")}</div>
