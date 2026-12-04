@@ -50,9 +50,12 @@ const COMPRA_FIELDS = new Set(["qtd_compra1","pedido1","data_entrega1","qtd_comp
 // Estilo: os mesmos filtros do Desenvolvimento, mais Cor, Coleção e os LINEs.
 const FC_DEV = COLUMNS.filter(c => (c.type === "select" && c.cad && c.key !== "colecao") || c.key === "forn_tecido");
 // Coleção fica na barra de botões do topo, como no Desenvolvimento.
-const FK=["cor",...FC_DEV.map(c=>c.key),"line1_status","line2_status"];
+const FK=["cor",...FC_DEV.map(c=>c.key),"line1_status","_conf_line1","line2_status","_conf_line2"];
+// Onde o LINE foi conferido: na própria cor, ou só na referência (Desenvolvimento)
+// — aí a cor herda o status e aparece com contorno tracejado.
+const CONF_VARIANTE="Na variante", CONF_DEV="Só no desenvolvimento", CONF_NAO="Não conferido";
 const FK_COMPRAS=["grupo","status","status_compras","fornecedor","cor"];
-const FL:Record<string,string>={...Object.fromEntries(FC_DEV.map(c=>[c.key,c.label])),status:"Status",status_compras:"Status Compras",cor:"Cor",colecao:"Coleção",line1_status:"LINE 1",line2_status:"LINE 2"};
+const FL:Record<string,string>={...Object.fromEntries(FC_DEV.map(c=>[c.key,c.label])),status:"Status",status_compras:"Status Compras",cor:"Cor",colecao:"Coleção",line1_status:"LINE 1",line2_status:"LINE 2",_conf_line1:"LINE 1 conferido em",_conf_line2:"LINE 2 conferido em"};
 const SP:Record<string,string>={"MOSTRUÁRIO LIBERADO":"pill-green","PRODUÇÃO LIBERADA":"pill-blue","DESENVOLVIMENTO":"pill-orange","REPILOTANDO PRODUÇÃO":"pill-orange","CANCELADO":"pill-red"};
 const SC_STYLE:Record<string,{bg:string;color:string}>={
   "PEDIDO MOST. COLOCADO":     {bg:"#FDEBDD",  color:"#8A3A08"},
@@ -307,6 +310,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
         const proprio = r.cor !== "—" ? getLine(lines, r.id, r.cor, n) : undefined;
         const daRef = getLine(lines, r.id, "", n);
         x[`line${n}_status`] = proprio?.status || daRef?.status || "";
+        x[`_conf_line${n}`] = proprio?.status ? CONF_VARIANTE : daRef?.status ? CONF_DEV : CONF_NAO;
         x[`line${n}_data`] = proprio?.data || "";
         x[`line${n}_obs`] = proprio?.obs || "";
       });
@@ -339,7 +343,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     return r;
   }, [vr, fl, q, sort, colecoesAtivas, compras]);
 
-  const uv = (k: string): string[] => k.startsWith("line") ? [...LINE_OPCOES, VAZIO] : Array.from(new Set(vr.map(r => r[k]).filter((v: any) => v && v !== "—"))).sort();
+  const uv = (k: string): string[] => k.startsWith("_conf_line") ? [CONF_VARIANTE, CONF_DEV, CONF_NAO] : k.startsWith("line") ? [...LINE_OPCOES, VAZIO] : Array.from(new Set(vr.map(r => r[k]).filter((v: any) => v && v !== "—"))).sort();
   const sf2 = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
 
   // Alterar em massa: marca as cores e grava o mesmo pedido/qtd/entrega em todas.
