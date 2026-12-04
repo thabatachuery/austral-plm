@@ -1120,7 +1120,7 @@ function AvisoLiberacao({ statusLib, tr }: { statusLib?: string; tr: (s: string)
   const vermelho = "#C62828";
   const linha: React.CSSProperties = { fontSize: "9.5px", color: vermelho, fontWeight: 700, marginTop: "3px", lineHeight: 1.45 };
   return (
-    <div style={{ background: restricao ? "#FFE55C" : "#FDE2E1", border: `1.5px solid ${vermelho}`, borderRadius: "6px", padding: "9px 14px", marginBottom: "10px", breakInside: "avoid" }}>
+    <div style={{ background: restricao ? "#FDF3C9" : "#FDE2E1", border: `1.5px solid ${vermelho}`, borderRadius: "6px", padding: "9px 14px", marginBottom: "10px", breakInside: "avoid" }}>
       <div style={{ fontSize: "11px", color: vermelho, fontWeight: 800, letterSpacing: "0.03em" }}>
         {restricao ? <>⚠ {tr("ATENÇÃO — LIBERADO COM RESTRIÇÃO")}</> : <>✗ {tr("ATENÇÃO — REPROVADO — AGUARDANDO REPILOTAGEM")}</>}
       </div>
