@@ -434,6 +434,30 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       background: head ? "var(--bg-secondary)" : marcado ? "#EDF4FF" : "var(--bg-primary)",
       ...(key === "ref" ? { boxShadow: "2px 0 4px rgba(0,0,0,0.06)" } : {}) };
   };
+  // Resumo de cor por grupo: quantas variantes de cada cor há em cada grupo,
+  // sobre o que está filtrado (coleção, filtros, busca). "—" = ref sem cor.
+  const [verResumo, setVerResumo] = useState<boolean>(() => { try { return localStorage.getItem("plm_var_resumo_grupo") === "1"; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("plm_var_resumo_grupo", verResumo ? "1" : "0"); } catch {} }, [verResumo]);
+  const resumo = useMemo(() => {
+    if (!verResumo) return null;
+    const porGrupo: Record<string, Record<string, number>> = {};
+    const totCor: Record<string, number> = {};
+    const refsGrupo: Record<string, Set<string>> = {};
+    filtered.forEach((x: any) => {
+      const g = String(x.grupo || "").trim() || "(sem grupo)";
+      const c = x.cor === "—" ? "—" : x.cor;
+      (porGrupo[g] ||= {})[c] = (porGrupo[g][c] || 0) + 1;
+      totCor[c] = (totCor[c] || 0) + 1;
+      (refsGrupo[g] ||= new Set()).add(x.ref);
+    });
+    const cores = Object.keys(totCor).sort((a, b) => a === "—" ? 1 : b === "—" ? -1 : totCor[b] - totCor[a] || a.localeCompare(b, "pt-BR", { numeric: true }));
+    const grupos = Object.keys(porGrupo).map(g => ({ g, cont: porGrupo[g], total: Object.values(porGrupo[g]).reduce((s, n) => s + n, 0), refs: refsGrupo[g].size }))
+      .sort((a, b) => b.total - a.total || a.g.localeCompare(b.g, "pt-BR"));
+    return { cores, grupos, totCor, refs: new Set(filtered.map((x: any) => x.ref)).size };
+  }, [verResumo, filtered]);
+  const nomeCor = (c: string) => c === "—" ? "Sem cor" : (c.includes(" - ") ? c.split(" - ").slice(1).join(" - ") : c);
+  const codCor = (c: string) => c === "—" ? "" : (c.includes(" - ") ? c.split(" - ")[0] : "");
+
   const coresFiltradas = addCor ? corOpts.filter(c => c.toLowerCase().includes(addCor.busca.trim().toLowerCase())) : [];
 
   return (
@@ -443,6 +467,10 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
         <div className="relative flex-1 min-w-0 sm:min-w-[240px]"><svg className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--label-tertiary)] pointer-events-none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" placeholder="Buscar referência, cor, tecido..." value={q} onChange={e=>setQ(e.target.value)} className="apple-input w-full !pl-10"/></div>
         <button onClick={()=>setSf(!sf)} className={`apple-input flex items-center gap-2 cursor-pointer ${sf||ac>0?"!border-[var(--system-blue)] !bg-blue-50 text-[var(--system-blue)] font-semibold":""}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>Filtros{ac>0&&<span className="bg-[var(--system-blue)] text-white text-[10px] font-bold w-[18px] h-[18px] rounded-full flex items-center justify-center">{ac}</span>}</button>
         {colunas.menu}
+        <button onClick={()=>setVerResumo(v=>!v)} className={`apple-input flex items-center gap-2 cursor-pointer ${verResumo?"!border-[var(--system-blue)] !bg-blue-50 text-[var(--system-blue)] font-semibold":""}`} title="Quantas variantes de cada cor há em cada grupo de produto, sobre o que está filtrado">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/></svg>
+          Resumo por grupo
+        </button>
         <button onClick={handleExport} className="apple-input flex items-center gap-2 cursor-pointer transition-all hover:!border-[var(--system-green)] hover:text-[var(--system-green)]" title="Exportar para Excel">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Exportar
@@ -450,6 +478,39 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       </div>
       {sf&&(<div className="apple-card p-4 mb-4 bg-[var(--bg-secondary)]"><div className="flex items-center justify-between mb-3"><span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--label-secondary)]">Filtrar por</span>{ac>0&&<button onClick={()=>{setFl({});setQ("");}} className="text-[12px] text-[var(--system-blue)] font-medium">Limpar</button>}</div><div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">{FILTERS.map(k=>(<div key={k}><label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">{FL[k]}</label><MultiSelect value={fl[k]||[]} options={uv(k)} onChange={v=>sf2(k,v)} className="text-[12px] py-1.5"/></div>))}</div></div>)}
       {ac>0&&!sf&&(<div className="flex flex-wrap gap-1.5 mb-3">{Object.entries(fl).map(([k,v])=>{if(!v.length)return null;return(<span key={k} className="inline-flex items-center gap-1 bg-blue-50 text-[var(--system-blue)] rounded-lg px-2.5 py-1 text-[12px] font-medium"><span className="text-blue-300">{FL[k]}:</span>{v.join(", ")}<button onClick={()=>sf2(k,[])} className="ml-0.5 text-blue-300">×</button></span>);})}<button onClick={()=>{setFl({});setQ("");}} className="text-[12px] text-[var(--label-tertiary)] px-2">Limpar</button></div>)}
+
+      {resumo && (
+        <div className="apple-card p-4 mb-4">
+          <div className="flex items-baseline gap-3 mb-3">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--label-secondary)]">Cores por grupo de produto</span>
+            <span className="text-[12px] text-[var(--label-tertiary)]">{resumo.grupos.length} grupo{resumo.grupos.length!==1&&"s"} · {resumo.refs} ref{resumo.refs!==1&&"s"} · {filtered.length} variante{filtered.length!==1&&"s"}{colecoesAtivas.length?` · ${colecoesAtivas.join(", ")}`:""}</span>
+            <button onClick={()=>setVerResumo(false)} className="ml-auto text-[12px] text-[var(--label-tertiary)]">Fechar</button>
+          </div>
+          {resumo.grupos.length === 0 ? <div className="text-[13px] text-[var(--label-tertiary)]">Nenhuma variante no filtro.</div> : (
+          <ScrollTable><table className="plm-table" style={{width:"max-content",minWidth:"100%"}}>
+            <thead><tr>
+              <th style={{position:"sticky",left:0,zIndex:5,background:"var(--bg-secondary)",minWidth:170}}>Grupo</th>
+              <th style={{textAlign:"right"}}>Refs</th>
+              <th style={{textAlign:"right"}}>Variantes</th>
+              {resumo.cores.map(c=>(<th key={c} title={c} style={{textAlign:"center",minWidth:64,whiteSpace:"normal",lineHeight:1.15,verticalAlign:"bottom"}}>{codCor(c)&&<div className="text-[10px] text-[var(--label-tertiary)] font-normal">{codCor(c)}</div>}<div className="text-[11px]">{nomeCor(c)}</div></th>))}
+            </tr></thead>
+            <tbody>
+              {resumo.grupos.map(r=>(<tr key={r.g}>
+                <td style={{position:"sticky",left:0,zIndex:2,background:"var(--bg-primary)",fontWeight:600}}>{r.g}</td>
+                <td className="tabnum" style={{textAlign:"right"}}>{r.refs}</td>
+                <td className="tabnum" style={{textAlign:"right",fontWeight:600}}>{r.total}</td>
+                {resumo.cores.map(c=>(<td key={c} className="tabnum" style={{textAlign:"center",color:r.cont[c]?undefined:"var(--label-quaternary)"}}>{r.cont[c]||"·"}</td>))}
+              </tr>))}
+              <tr style={{background:"var(--bg-secondary)"}}>
+                <td style={{position:"sticky",left:0,zIndex:2,background:"var(--bg-secondary)",fontWeight:700}}>Total</td>
+                <td className="tabnum" style={{textAlign:"right",fontWeight:700}}>{resumo.refs}</td>
+                <td className="tabnum" style={{textAlign:"right",fontWeight:700}}>{filtered.length}</td>
+                {resumo.cores.map(c=>(<td key={c} className="tabnum" style={{textAlign:"center",fontWeight:700}}>{resumo.totCor[c]}</td>))}
+              </tr>
+            </tbody>
+          </table></ScrollTable>)}
+        </div>
+      )}
 
       {podeSelecionar && selected.size > 0 && <BulkEditBar count={selected.size} noun="variante" feminino fields={bulkFields} onApply={handleBulkEdit} onCancel={()=>setSelected(new Set())} />}
 
