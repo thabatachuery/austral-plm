@@ -176,6 +176,35 @@ export function calcularDaBase(
   return out;
 }
 
+// Ampliação usada em cada tamanho por calcularDaBase, com sinal: os menores
+// que a base descem ("-2"), os maiores sobem ("+3"). Tamanho sem ampliação
+// própria herda o passo do vizinho, como no cálculo. A base fica "".
+export function ampliacoesDaBase(linha: LinhaGrad, tamanhos: string[], base: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const b = tamanhos.indexOf(base);
+  if (b < 0) return out;
+  out[base] = "";
+  const passoDe = (t: string, anterior: number) => {
+    const bruto = linha.ampliacoes?.[t];
+    if (bruto === undefined) return anterior;
+    const p = num(bruto);
+    return isNaN(p) ? 0 : Math.abs(p);
+  };
+  let ultimo = 0;
+  for (let i = b + 1; i < tamanhos.length; i++) { ultimo = passoDe(tamanhos[i], ultimo); out[tamanhos[i]] = `+${fmt(ultimo)}`; }
+  ultimo = 0;
+  for (let i = b - 1; i >= 0; i--) { ultimo = passoDe(tamanhos[i], ultimo); out[tamanhos[i]] = `-${fmt(ultimo)}`; }
+  return out;
+}
+
+// Tolerância "1 + OU -" → "± 1". O que não estiver nesse formato sai como está.
+export function toleranciaComSinal(tol: string | null | undefined): string {
+  const s = String(tol ?? "").trim();
+  if (!s) return "";
+  const m = s.match(/^([\d.,]+)\s*\+\s*OU\s*-$/i);
+  return m ? `± ${m[1]}` : s;
+}
+
 // Tamanho base de uma tabela: o declarado, ou o do meio da lista.
 export function tamanhoBaseDaTabela(tamanhos: string[], base?: string): string {
   return base || tamanhos[Math.floor(tamanhos.length / 2)] || "";

@@ -1,7 +1,7 @@
 "use client";
 import { Fragment } from "react";
 import { COR_PALETTE } from "@/lib/cor-palette";
-import { valorNoTamanho, calcularDaBase, num as tamNum } from "@/lib/tamanhos";
+import { valorNoTamanho, calcularDaBase, ampliacoesDaBase, toleranciaComSinal, num as tamNum } from "@/lib/tamanhos";
 import type { ResultadoPeso } from "@/lib/peso";
 import { fotosParaExibir } from "@/lib/aviamento-fotos";
 import { QRCodeSVG } from "qrcode.react";
@@ -645,6 +645,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
       {sec.liberacao && (imgFrente || imgCostas) && (
         <div className="print-page fit-page" style={pb()}>
           <PageHead title={tr("FOTO DO PRODUTO")} sub={tr(statusLib || "") || tr("Pendente")} bg={modelagemColor} />
+          <AvisoLiberacao statusLib={statusLib} tr={tr} />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0 16px", marginBottom: "10px" }}>
             <Field label={tr("Referência")} value={row.ref} />
             <Field label={tr("Descrição")} value={row.desc} />
@@ -695,21 +696,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
         <div className="print-page" style={pb()}>
           <PageHead title={libTitle} sub={tr(statusLib || "") || tr("Pendente")} bg={modelagemColor} />
 
-          {/* Aviso de Restrição */}
-          {statusLib === "APROVADO COM RESTRIÇÃO" && (
-            <div style={{ background: "#FDF3C9", border: `1px solid ${warn}`, borderRadius: "6px", padding: "8px 14px", marginBottom: "10px" }}>
-              <div style={{ fontSize: "8px", fontWeight: 800, color: "#6E5200", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                {tr("⚠ ATENÇÃO: SE AS ALTERAÇÕES SOLICITADAS NÃO FOREM FEITAS, A PEÇA PODE SER DEVOLVIDA")}
-              </div>
-            </div>
-          )}
-          {statusLib === "REPROVADO" && (
-            <div style={{ background: "transparent", border: `1.5px solid ${danger}`, borderRadius: "6px", padding: "8px 14px", marginBottom: "10px" }}>
-              <div style={{ fontSize: "8px", fontWeight: 800, color: danger, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                {tr("✗ PEÇA REPROVADA — FAVOR CORRIGIR CONFORME ANOTAÇÕES DE PROVA")}
-              </div>
-            </div>
-          )}
+          <AvisoLiberacao statusLib={statusLib} tr={tr} />
 
           {/* Info */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0 16px", marginBottom: "8px" }}>
@@ -758,7 +745,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
                       <div style={{ fontWeight: 800, color: col, fontSize: "7.5px", letterSpacing: "0.06em" }}>{rotuloProva(tr, latestN)}</div>
                       {pi?.tipo && <div style={{ fontSize: "7px", color: col, fontWeight: 700, textTransform: "uppercase" }}>{pi.tipo}</div>}
                       {st && <div style={{ fontSize: "7px", color: col, fontWeight: 600 }}>{tr(st)}</div>}
-                      {pi?.data && <div style={{ fontSize: "6.5px", color: muted, fontWeight: 500 }}>{pi.data}</div>}
+                      {pi?.data && <div style={{ fontSize: "8px", color: navy, fontWeight: 800, marginTop: "1px", whiteSpace: "nowrap" }}>{dataProvaBR(pi.data)}</div>}
                     </th>
                     <th style={{ ...th, textAlign: "center", width: "42px", fontSize: "7px" }} rowSpan={2}>{tr("Tol.")}</th>
                   </tr>
@@ -846,6 +833,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
         return (
         <div className="print-page" style={pb()}>
           <PageHead title={tr("COMENTÁRIOS DE PROVA")} sub={tr(statusLib || "") || tr("Pendente")} bg={modelagemColor} />
+          <AvisoLiberacao statusLib={statusLib} tr={tr} />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0 16px", marginBottom: "10px" }}>
             <Field label={tr("Referência")} value={row.ref} />
             <Field label={tr("Descrição")} value={row.desc} />
@@ -870,6 +858,15 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
             </div>
           )}
 
+          {/* Faixa fixa: o vídeo de cada prova está no QR code. Linhas na cor
+              do status da página e ícone de QR nas pontas — destaque sem
+              fundo cheio, que gastaria tinta no papel. */}
+          <div style={{ borderTop: `2px solid ${modelagemColor}`, borderBottom: `2px solid ${modelagemColor}`, padding: "7px 14px", marginBottom: "8px", display: "flex", alignItems: "center", justifyContent: "center", gap: "12px", breakInside: "avoid" }}>
+            <IconeQR cor={modelagemColor} />
+            <span style={{ fontSize: "10.5px", fontWeight: 800, letterSpacing: "0.04em", color: navy }}>{tr("ESCANEAR O QR CODE PARA VER O VÍDEO DE CADA PROVA")}</span>
+            <IconeQR cor={modelagemColor} />
+          </div>
+
           {/* Comentários da prova mais recente */}
           <div style={{ border: `0.5px solid ${line}`, borderRadius: "6px", overflow: "hidden" }}>
             <div style={{ background: `${piCol}18`, borderBottom: `1px solid ${piCol}44`, padding: "6px 12px", display: "flex", alignItems: "center", gap: "10px" }}>
@@ -877,7 +874,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
                 {rotuloAnotacoesProva(tr, latestN)}{pilRow?.num ? ` — ${pilRow.num}` : pi?.tipo ? ` — ${pi.tipo}` : ""}
               </div>
               {piSt && <div style={{ fontSize: "7.5px", color: piCol, fontWeight: 700 }}>— {tr(piSt)}</div>}
-              {pi?.data && <div style={{ fontSize: "7px", color: muted, marginLeft: "auto" }}>{pi.data}</div>}
+              {pi?.data && <div style={{ fontSize: "10px", color: navy, fontWeight: 800, marginLeft: "auto", whiteSpace: "nowrap" }}>{tr("DATA DA PROVA:")} {dataProvaBR(pi.data)}</div>}
             </div>
             <div style={{ padding: "8px 12px" }}>
               {/* Bullets */}
@@ -927,7 +924,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
                     <tr>
                       <td style={td}>{pilRow.num || "—"}</td>
                       <td style={td}>{pilRow.lacre || "—"}</td>
-                      <td style={td}>{pilRow.prova || "—"}</td>
+                      <td style={{ ...td, fontWeight: 700 }}>{pilRow.prova ? dataProvaBR(pilRow.prova) : "—"}</td>
                       <td style={{ ...td, fontWeight: 700, color: piCol }}>{tr(piSt) || "—"}</td>
                     </tr>
                   </tbody>
@@ -960,6 +957,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
         return (
         <div className="print-page" style={pb()}>
           <PageHead title={tr("GRADUAÇÃO DE PRODUÇÃO")} sub={tr(statusLib || "")} bg={gradColor} />
+          <AvisoLiberacao statusLib={statusLib} tr={tr} />
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0 16px", marginBottom: "12px" }}>
             <Field label={tr("Referência")} value={row.ref} />
@@ -976,48 +974,68 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
             <Field label={tr("Operação")} value={row.operacao} />
           </div>
 
+          {(() => {
+            // Ampliação ao lado da graduação: parte do tamanho base e cada
+            // tamanho sai do vizinho mais próximo da base (seta embaixo).
+            const iBase = gradTamanhos.indexOf(gradBase);
+            const deOnde = (t: string, i: number) => i === iBase ? tr("base") : i < iBase ? `← ${gradTamanhos[i + 1]}` : `${gradTamanhos[i - 1]} →`;
+            const cel: React.CSSProperties = { ...td, textAlign: "center", padding: "4.5px 2px", fontVariantNumeric: "tabular-nums" };
+            const celBase: React.CSSProperties = { ...cel, fontWeight: 800, background: "#FDF3C9", color: warnDark };
+            const celAmp: React.CSSProperties = { ...cel, color: success };
+            const sep = `1px solid ${lineDark}`;
+            return (
           <table style={tbl}>
             <thead>
               <tr>
                 <th style={{ ...th, background: "#16171D", color: white }} colSpan={gradTamanhos.length + 1}>{tr("GRADUAÇÃO")}</th>
-                <th style={{ ...th }}>{tr("Tolerância")}</th>
+                <th style={{ ...th, background: "#E2F2E9", color: success, borderLeft: sep }} colSpan={gradTamanhos.length}>{tr("AMPLIAÇÃO")} · {tr("parte do")} {gradBase}</th>
+                <th style={{ ...th, textAlign: "center", width: "52px", padding: "5px 2px", borderLeft: sep, verticalAlign: "bottom", whiteSpace: "nowrap" }} rowSpan={2}>{tr("Tol.")} ±<div style={{ fontSize: "6.5px", fontWeight: 500, textTransform: "none", letterSpacing: 0 }}>+ {tr("ou")} −</div></th>
               </tr>
               <tr style={headRow}>
                 <th style={th}>{tr("Descrição")}</th>
                 {gradTamanhos.map(t => (
                   <th key={t} style={t === gradBase
-                    ? { ...th, textAlign: "center", width: wTam, background: "#FDF3C9", color: warnDark, fontWeight: 800 }
-                    : { ...th, textAlign: "center", width: wTam, background: "transparent", color: success }}>{t}</th>
+                    ? { ...th, textAlign: "center", padding: "5px 2px", width: wTam, background: "#FDF3C9", color: warnDark, fontWeight: 800 }
+                    : { ...th, textAlign: "center", padding: "5px 2px", width: wTam, background: "transparent", color: navy }}>{t}</th>
                 ))}
-                <th style={{ ...th, textAlign: "center", width: "44px" }}>{tr("Tol.")}</th>
+                {gradTamanhos.map((t, i) => (
+                  <th key={t} style={{ ...th, textAlign: "center", padding: "4px 2px", width: wTam, lineHeight: 1.25,
+                    ...(i === 0 ? { borderLeft: sep } : {}),
+                    ...(t === gradBase ? { background: "#FDF3C9", color: warnDark, fontWeight: 800 } : { background: "transparent", color: success }) }}>
+                    {t}
+                    <div style={{ fontSize: "6.5px", fontWeight: 500, letterSpacing: 0, textTransform: "none", color: t === gradBase ? warnDark : light, whiteSpace: "nowrap" }}>{deOnde(t, i)}</div>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {grad.map((g: any, i: number) => {
                 const calc = calcRow(g);
+                const amp = ampliacoesDaBase(g, gradTamanhos, gradBase);
                 return (
                   <tr key={i} style={i % 2 ? { background: bg } : {}}>
                     <td style={{ ...td, fontWeight: 600 }}>{traduzirPontoMedida(tr, g.desc)}</td>
                     {gradTamanhos.map(t => (
-                      t === gradBase ? (
-                        <td key={t} style={{ ...td, textAlign: "center", fontWeight: 800, fontVariantNumeric: "tabular-nums", background: "#FDF3C9", color: warnDark }}>{calc[t] || "—"}</td>
-                      ) : (
-                        <td key={t} style={{ ...td, textAlign: "center", fontVariantNumeric: "tabular-nums", background: "transparent" }}>{calc[t] || "—"}</td>
-                      )
+                      <td key={t} style={t === gradBase ? celBase : { ...cel, background: "transparent" }}>{calc[t] || "—"}</td>
                     ))}
-                    <td style={{ ...td, textAlign: "center", fontSize: "8px", color: light }}>{g.tol || "—"}</td>
+                    {gradTamanhos.map((t, j) => (
+                      <td key={t} style={{ ...(t === gradBase ? { ...celBase, fontWeight: 400, color: light } : celAmp), ...(j === 0 ? { borderLeft: sep } : {}) }}>
+                        {t === gradBase ? "—" : (amp[t] || "—").replace("-", "−")}
+                      </td>
+                    ))}
+                    <td style={{ ...td, textAlign: "center", fontSize: "8.5px", fontWeight: 600, whiteSpace: "nowrap", borderLeft: sep }}>{toleranciaComSinal(g.tol) || "—"}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+            );
+          })()}
 
-          {statusLib === "APROVADO COM RESTRIÇÃO" && (
-            <div style={{ marginTop: "10px", background: "transparent", border: `0.75px solid ${warn}`, borderRadius: "6px", padding: "8px 12px" }}>
-              <div style={{ fontSize: "8px", color: warn, fontWeight: 700 }}>{tr("ATENÇÃO — Liberado com Restrição")}</div>
-              <div style={{ fontSize: "8px", color: navy, marginTop: "2px" }}>{tr("Valores em vermelho excedem a tolerância. Verificar antes de iniciar a produção completa.")}</div>
-            </div>
-          )}
+          <div style={{ marginTop: "8px", fontSize: "7.5px", color: light, lineHeight: 1.5 }}>
+            {tr("Ampliação: parte do tamanho base")} ({gradBase}) {tr("e cada tamanho é calculado a partir do vizinho indicado pela seta — os menores subtraem, os maiores somam.")} {tr("Tolerância ±: a medida pode variar esse valor para mais ou para menos.")}
+          </div>
+
         </div>
         );
       })()}
@@ -1075,6 +1093,49 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
 
 /* ── Shared styles ── */
 const secTitle: React.CSSProperties = { fontSize: "10px", fontWeight: 800, color: navy, letterSpacing: "-0.01em", marginBottom: "6px", paddingBottom: "4px", borderBottom: `1.5px solid ${navy}` };
+// Ícone de QR code (desenho simples) para a faixa dos comentários de prova.
+function IconeQR({ cor }: { cor: string }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <rect x="1" y="1" width="5" height="5" fill="none" stroke={cor} strokeWidth="1.5" />
+      <rect x="10" y="1" width="5" height="5" fill="none" stroke={cor} strokeWidth="1.5" />
+      <rect x="1" y="10" width="5" height="5" fill="none" stroke={cor} strokeWidth="1.5" />
+      <rect x="10" y="10" width="2" height="2" fill={cor} /><rect x="13" y="13" width="2" height="2" fill={cor} />
+      <rect x="13" y="10" width="2" height="2" fill={cor} /><rect x="10" y="13" width="2" height="2" fill={cor} />
+    </svg>
+  );
+}
+
+// Data da prova "2026-10-21" → "21/10/2026". O que não estiver em ISO sai como está.
+function dataProvaBR(d: string): string {
+  const m = String(d || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(d || "");
+}
+
+// Aviso das páginas de liberação: liberado com restrição (fundo amarelo,
+// letra vermelha) ou reprovado aguardando repilotagem (fundo vermelho claro).
+function AvisoLiberacao({ statusLib, tr }: { statusLib?: string; tr: (s: string) => string }) {
+  const restricao = statusLib === "APROVADO COM RESTRIÇÃO", reprovado = statusLib === "REPROVADO";
+  if (!restricao && !reprovado) return null;
+  const vermelho = "#C62828";
+  const linha: React.CSSProperties = { fontSize: "9.5px", color: vermelho, fontWeight: 700, marginTop: "3px", lineHeight: 1.45 };
+  return (
+    <div style={{ background: restricao ? "#FFE55C" : "#FDE2E1", border: `1.5px solid ${vermelho}`, borderRadius: "6px", padding: "9px 14px", marginBottom: "10px", breakInside: "avoid" }}>
+      <div style={{ fontSize: "11px", color: vermelho, fontWeight: 800, letterSpacing: "0.03em" }}>
+        {restricao ? <>⚠ {tr("ATENÇÃO — LIBERADO COM RESTRIÇÃO")}</> : <>✗ {tr("ATENÇÃO — REPROVADO — AGUARDANDO REPILOTAGEM")}</>}
+      </div>
+      {restricao ? (<>
+        <div style={linha}>{tr("CONFERIR E CORRIGIR as medidas e os comentários da última prova de roupa.")}</div>
+        <div style={linha}>{tr("A tabela de graduação é como a PRÉ-PRODUÇÃO e a PRODUÇÃO devem ser entregues.")}</div>
+        <div style={{ ...linha, fontWeight: 600 }}>{tr("Se as alterações solicitadas não forem feitas, a peça pode ser devolvida.")}</div>
+      </>) : (<>
+        <div style={linha}>{tr("Corrigir conforme as medidas e os comentários da última prova de roupa.")}</div>
+        <div style={linha}>{tr("A GRADUAÇÃO COM TODOS OS TAMANHOS só será liberada mediante a LIBERAÇÃO DA PRODUÇÃO.")}</div>
+      </>)}
+    </div>
+  );
+}
+
 const th: React.CSSProperties = { padding: "5px 8px", textAlign: "left", fontSize: "7px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: light, borderBottom: `1px solid ${lineDark}` };
 const td: React.CSSProperties = { padding: "4.5px 8px", borderBottom: `0.5px solid ${line}`, fontSize: "9px", verticalAlign: "middle", color: navy };
 const tbl: React.CSSProperties = { width: "100%", borderCollapse: "collapse" };

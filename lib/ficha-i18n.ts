@@ -231,6 +231,30 @@ const EN: Record<string, string> = {
   "ATENÇÃO — Liberado com Restrição": "WARNING — Approved with Comments",
   "Valores em vermelho excedem a tolerância. Verificar antes de iniciar a produção completa.":
     "Values in red exceed tolerance. Please check before starting bulk production.",
+  "ATENÇÃO — LIBERADO COM RESTRIÇÃO": "WARNING — APPROVED WITH COMMENTS",
+  "CONFERIR E CORRIGIR as medidas e os comentários da última prova de roupa.":
+    "CHECK AND CORRECT the measurements and comments from the last fitting.",
+  "A tabela de graduação é como a PRÉ-PRODUÇÃO e a PRODUÇÃO devem ser entregues.":
+    "The grading chart is how the PRE-PRODUCTION and PRODUCTION samples must be delivered.",
+  "Se as alterações solicitadas não forem feitas, a peça pode ser devolvida.":
+    "If the requested changes are not made, the garment may be returned.",
+  "ATENÇÃO — REPROVADO — AGUARDANDO REPILOTAGEM": "WARNING — NOT APPROVED — AWAITING NEW SAMPLE",
+  "Corrigir conforme as medidas e os comentários da última prova de roupa.":
+    "Correct according to the measurements and comments from the last fitting.",
+  "A GRADUAÇÃO COM TODOS OS TAMANHOS só será liberada mediante a LIBERAÇÃO DA PRODUÇÃO.":
+    "The GRADING FOR ALL SIZES will only be released once PRODUCTION IS APPROVED.",
+  // ── Graduação: ampliação e tolerância ──
+  "AMPLIAÇÃO": "GRADE RULE",
+  "parte do": "from",
+  "base": "base",
+  "ou": "or",
+  "Ampliação: parte do tamanho base": "Grade rule: starts from the base size",
+  "e cada tamanho é calculado a partir do vizinho indicado pela seta — os menores subtraem, os maiores somam.":
+    "and each size is calculated from the neighbour shown by the arrow — smaller sizes subtract, larger sizes add.",
+  "Tolerância ±: a medida pode variar esse valor para mais ou para menos.":
+    "Tolerance ±: the measurement may vary by this amount, up or down.",
+  "ESCANEAR O QR CODE PARA VER O VÍDEO DE CADA PROVA": "SCAN THE QR CODE TO WATCH THE VIDEO OF EACH FITTING",
+  "DATA DA PROVA:": "FITTING DATE:",
   "Austral® · Confidencial": "Austral® · Confidential",
 };
 
