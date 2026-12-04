@@ -64,6 +64,8 @@ type Props={
   rows:any[];
   variantes:Record<string,string[]>;
   variantesPorColecao?:Record<string,Record<string,string[]>>;
+  // Temporadas em que a ref tem ficha (mesmo sem cor ainda) — ver lib/colecao.
+  temporadasPorRef?:Record<string,string[]>;
   onOpenFicha:(r:any)=>void;
   readOnly?:boolean;
   compras?:boolean;
@@ -73,7 +75,7 @@ type Props={
   onVariantesMudaram?:()=>void;
 };
 
-export default function VariantesTable({rows, variantes, variantesPorColecao={}, onOpenFicha, readOnly=false, compras=false, setRows, canEditOrders=false, onVariantesMudaram}:Props){
+export default function VariantesTable({rows, variantes, variantesPorColecao={}, temporadasPorRef={}, onOpenFicha, readOnly=false, compras=false, setRows, canEditOrders=false, onVariantesMudaram}:Props){
   const COLS_TODAS = compras ? VC_COMPRAS : VC;
   // Menu "Colunas": Ficha, Referência e Cor sempre visíveis.
   const colunas = useColunas(`plm_cols_variantes_${compras ? "compras" : "estilo"}`, [...COLS_TODAS.map(c => ({ key: c.key, label: c.label })), ...LINE_COLS.map(c => ({ key: c.key, label: c.label }))], ["_ficha", "ref", "cor"]);
@@ -287,6 +289,14 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
           });
         }
       }
+      // Ficha de temporada ainda sem cor no Tec.01 (ex.: clássico com ficha
+      // VERÃO 28 recém-aberta): a ref entra na temporada como "—", senão some
+      // do filtro de coleção. O "+ Cor" dessa linha grava na ficha da temporada.
+      (temporadasPorRef[p.ref] || []).forEach(temporada => {
+        if (temporada === p.colecao || variantesPorColecao[p.ref]?.[temporada]?.length) return;
+        const vc = vcMap[`${p.id}:—`] ?? {};
+        o.push({ ...p, cor: "—", colecao: temporada, _temporada: temporada, _vid: `${p.ref}-${temporada}-`, ...mkCompraFields(vc) });
+      });
     });
     // LINE da cor; sem LINE próprio, a cor segue o da referência (é esse o
     // valor que filtra e ordena).
@@ -302,7 +312,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       return x;
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, variantes, variantesPorColecao, vcMap, lines, pantMap]);
+  }, [rows, variantes, variantesPorColecao, temporadasPorRef, vcMap, lines, pantMap]);
 
   const colecoesVar = useMemo(() => Array.from(new Set(vr.map((r: any) => r.colecao).filter(Boolean))).sort((a: any, b: any) => String(b).localeCompare(String(a), "pt-BR", { numeric: true })) as string[], [vr]);
   // Compra x Variante: cor cancelada no LINE não se compra. Vale o LINE mais

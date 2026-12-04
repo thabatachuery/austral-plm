@@ -394,13 +394,13 @@ export default function Home() {
           {!loading && tab === "dev" && <DevTable rows={rows} setRows={setRows} onOpenFicha={setFichaRow} userEmail={user.email!} temporadasPorRef={temporadasPorRef} />}
           {/* Controle de Fluxo = kanban de etapas (substituiu a tabela de datas) */}
           {!loading && tab === "dev_fluxo" && <FluxoKanbanView rows={rows} temporadasPorRef={temporadasPorRef} onOpenFicha={setFichaRow} userNome={nomeUsuario(user)} perm={{ isAdmin, estilo: perms["fluxo_estilo"] === true, compras: perms["compras_fluxo"] === true }} />}
-          {!loading && tab === "variantes" && <VariantesTable rows={rows} variantes={variantes} variantesPorColecao={variantesPorColecao} onOpenFicha={setFichaRow} onVariantesMudaram={async () => { const [vars, varsPorCol] = await Promise.all([fetchAllVariantes(), fetchVariantesPorColecao()]); setVariantes(vars); setVariantesPorColecao(varsPorCol); }} />}
+          {!loading && tab === "variantes" && <VariantesTable rows={rows} variantes={variantes} variantesPorColecao={variantesPorColecao} temporadasPorRef={temporadasPorRef} onOpenFicha={setFichaRow} onVariantesMudaram={async () => { const [vars, varsPorCol] = await Promise.all([fetchAllVariantes(), fetchVariantesPorColecao()]); setVariantes(vars); setVariantesPorColecao(varsPorCol); }} />}
           {!loading && tab === "preprod" && canSection("can_preproducao") && <PreProducaoView rows={rows} onOpenLaudo={setLaudoRow} temporadasPorRef={temporadasPorRef} />}
           {!loading && tab === "envios" && <EnviosView />}
           {!loading && tab === "cad" && canSection("can_cadastros") && <CadView />}
           {!loading && tab === "medidas" && canSection("can_medidas") && <MedidasView />}
           {!loading && tab === "compras_dev" && <DevTable rows={comprasRows} setRows={setRows} onOpenFicha={setFichaRow} userEmail={user.email!} temporadasPorRef={temporadasPorRef} permPrefix="compras_" hiddenColumns={["piloto_most","tab_medidas"]} />}
-          {!loading && tab === "compras_variantes" && <VariantesTable rows={comprasRows} variantes={variantes} variantesPorColecao={variantesPorColecao} onOpenFicha={setFichaRow} readOnly compras setRows={setRows} canEditOrders={isAdmin || perms["compras_pedidos"] === true} />}
+          {!loading && tab === "compras_variantes" && <VariantesTable rows={comprasRows} variantes={variantes} variantesPorColecao={variantesPorColecao} temporadasPorRef={temporadasPorRef} onOpenFicha={setFichaRow} readOnly compras setRows={setRows} canEditOrders={isAdmin || perms["compras_pedidos"] === true} />}
           {!loading && tab === "compras_explosao" && <ExplosaoView comprasRows={comprasRows} variantes={variantes} temporadasPorRef={temporadasPorRef} />}
           {!loading && tab === "compras_entregas" && <MapaEntregasView temporadasPorRef={temporadasPorRef} />}
           {!loading && tab === "dev_mapa" && <MapaColecaoView rows={rows} temporadasPorRef={temporadasPorRef} />}
