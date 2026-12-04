@@ -967,8 +967,16 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
         };
         const gradColor = statusLib === "APROVADO COM RESTRIÇÃO" ? warn : success;
         const wTam = gradTamanhos.length > 6 ? "28px" : "34px";
+        // Com o desenho do modo de medir a página tem altura fixa (como a 1ª
+        // da ficha): só o desenho encolhe pra caber, a tabela nunca é cortada.
+        const modoMedirGrad = imgModoMedir ? (
+          <div style={{ flex: 1, minHeight: "55mm", display: "flex", flexDirection: "column", marginTop: "10px" }}>
+            <div style={{ fontSize: "6.5px", fontWeight: 700, color: light, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "5px", textAlign: "center" }}>{tr("Modo de Medir")}</div>
+            <div style={{ position: "relative", flex: 1, border: `0.5px solid ${line}`, borderRadius: "4px" }}><img src={imgModoMedir} alt="Modo de Medir" style={IMG_CABE} /></div>
+          </div>
+        ) : null;
         return (
-        <div className="print-page" style={pb()}>
+        <div className={imgModoMedir ? "print-page pagina-ficha" : "print-page"} style={pb()}>
           <PageHead title={tr("GRADUAÇÃO DE PRODUÇÃO")} sub={tr(statusLib || "")} bg={gradColor} />
           <AvisoLiberacao statusLib={statusLib} tr={tr} />
 
@@ -1048,6 +1056,8 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
           <div style={{ marginTop: "8px", fontSize: "7.5px", color: light, lineHeight: 1.5 }}>
             {tr("Ampliação: parte do tamanho base")} ({gradBase}) {tr("e cada tamanho é calculado a partir do vizinho indicado pela seta — os menores subtraem, os maiores somam.")} {tr("Tolerância ±: a medida pode variar esse valor para mais ou para menos.")}
           </div>
+
+          {modoMedirGrad}
 
         </div>
         );
