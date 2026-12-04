@@ -692,8 +692,9 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
         const modeloFrenteUrl = (latestPhotoProva ? provaInfo?.[latestPhotoProva]?.fotoFrente : null) || imgModelo || null;
         const modeloCostasUrl = (latestPhotoProva ? provaInfo?.[latestPhotoProva]?.fotoCostas : null) || null;
         const latestProvaIdx = latestPhotoProva ? parseInt(latestPhotoProva.slice(1)) : null;
+        const temImgTabela = !!(imgModoMedir || modeloFrenteUrl || modeloCostasUrl);
         return (
-        <div className="print-page" style={pb()}>
+        <div className={temImgTabela ? "print-page pagina-ficha" : "print-page"} style={pb()}>
           <PageHead title={libTitle} sub={tr(statusLib || "") || tr("Pendente")} bg={modelagemColor} />
 
           <AvisoLiberacao statusLib={statusLib} tr={tr} />
@@ -788,21 +789,24 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
             );
           })()}
 
-          {/* Modo de Medir + Modelo lado a lado */}
-          {(imgModoMedir || modeloFrenteUrl) && (
-            <div style={{ display: "flex", gap: "14px", marginTop: "14px", alignItems: "flex-start" }}>
+          {/* Modo de Medir + Modelo lado a lado. A página tem altura fixa
+              (pagina-ficha): o bloco ocupa o que sobra abaixo da tabela e as
+              imagens encolhem pra caber — antes as fotos tinham 320px fixos e,
+              com tabela longa, iam parar na folha seguinte. */}
+          {temImgTabela && (
+            <div style={{ flex: 1, minHeight: "55mm", display: "flex", gap: "14px", marginTop: "12px" }}>
               {imgModoMedir && (
-                <div style={{ flex: 1, textAlign: "center" }}>
-                  <div style={{ fontSize: "6.5px", fontWeight: 700, color: light, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "5px" }}>{tr("Modo de Medir")}</div>
-                  <img src={imgModoMedir} alt="Modo de Medir" style={{ width: "100%", maxHeight: "320px", objectFit: "contain", border: `0.5px solid ${line}`, borderRadius: "4px" }} />
+                <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+                  <div style={{ fontSize: "6.5px", fontWeight: 700, color: light, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "5px", textAlign: "center" }}>{tr("Modo de Medir")}</div>
+                  <div style={{ position: "relative", flex: 1, border: `0.5px solid ${line}`, borderRadius: "4px" }}><img src={imgModoMedir} alt="Modo de Medir" style={IMG_CABE} /></div>
                 </div>
               )}
               {(modeloFrenteUrl || modeloCostasUrl) && (
-                <div style={{ flex: 1, textAlign: "center" }}>
-                  <div style={{ fontSize: "6.5px", fontWeight: 700, color: light, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "5px" }}>{tr("Modelo")}</div>
-                  <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
-                    {modeloFrenteUrl && <img src={modeloFrenteUrl} alt="Frente" style={{ maxHeight: "320px", maxWidth: "48%", objectFit: "contain", borderRadius: "4px" }} />}
-                    {modeloCostasUrl && <img src={modeloCostasUrl} alt="Costas" style={{ maxHeight: "320px", maxWidth: "48%", objectFit: "contain", borderRadius: "4px" }} />}
+                <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+                  <div style={{ fontSize: "6.5px", fontWeight: 700, color: light, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "5px", textAlign: "center" }}>{tr("Modelo")}</div>
+                  <div style={{ flex: 1, display: "flex", gap: "6px" }}>
+                    {modeloFrenteUrl && <div style={{ position: "relative", flex: 1 }}><img src={modeloFrenteUrl} alt="Frente" style={IMG_CABE} /></div>}
+                    {modeloCostasUrl && <div style={{ position: "relative", flex: 1 }}><img src={modeloCostasUrl} alt="Costas" style={IMG_CABE} /></div>}
                   </div>
                 </div>
               )}
