@@ -81,12 +81,16 @@ function CardGrupo({ grupo, destaque = false }: { grupo: Grupo; destaque?: boole
     return [...topo, ...(resto ? [{ cor: OUTRAS, n: resto }] : []), ...(sem ? [sem] : [])];
   }, [grupo]);
   const naPizza = new Set(fatias.map(f => f.cor));
+  const nCores = grupo.cores.filter(c => c.cor !== "—").length;
   const ativaNaLista = (c: string) => ativa === c || (ativa === OUTRAS && !naPizza.has(c));
   return (
     <div className="rounded-xl border p-3" style={{ borderColor: "var(--separator)", background: destaque ? "var(--bg-secondary)" : "var(--bg-primary)" }}>
       <div className="flex items-baseline gap-2 mb-2">
         <span className="text-[13px] font-bold truncate">{grupo.g}</span>
-        <span className="text-[11px] text-[var(--label-tertiary)] ml-auto whitespace-nowrap">{grupo.refs} ref{grupo.refs !== 1 && "s"} · {grupo.cores.filter(c => c.cor !== "—").length} cor{grupo.cores.filter(c => c.cor !== "—").length !== 1 && "es"}</span>
+        <span className="ml-auto whitespace-nowrap text-[12px] text-[var(--label-secondary)]">
+          <b className="tabnum text-[var(--label-primary)]">{grupo.refs}</b> ref{grupo.refs !== 1 && "s"} – <b className="tabnum text-[var(--label-primary)]">{grupo.total}</b> variante{grupo.total !== 1 && "s"}
+          <span className="text-[11px] text-[var(--label-tertiary)]"> · {nCores} cor{nCores !== 1 && "es"}</span>
+        </span>
       </div>
       <div className="flex gap-3 items-start">
         <Pizza fatias={fatias} total={grupo.total} ativa={ativa} setAtiva={setAtiva} />
