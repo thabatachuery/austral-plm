@@ -255,6 +255,9 @@ const EN: Record<string, string> = {
     "Tolerance ±: the measurement may vary by this amount, up or down.",
   "ESCANEAR O QR CODE PARA VER O VÍDEO DE CADA PROVA": "SCAN THE QR CODE TO WATCH THE VIDEO OF EACH FITTING",
   "DATA DA PROVA:": "FITTING DATE:",
+  "Verde: dentro da medida da tabela": "Green: matches the chart measurement",
+  "Amarelo: fora da medida, mas dentro da tolerância": "Yellow: off the measurement, but within tolerance",
+  "Vermelho: fora da tolerância permitida": "Red: outside the allowed tolerance",
   "Austral® · Confidencial": "Austral® · Confidential",
 };
 

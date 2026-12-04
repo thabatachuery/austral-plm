@@ -735,6 +735,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
             const col = piColor(st);
             const latestN = latestPk === "p3" ? 3 : latestPk === "p2" ? 2 : 1;
             return (
+              <>
               <table style={tbl}>
                 <thead>
                   <tr>
@@ -759,7 +760,10 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
                   const val = v[latestPk];
                   const d = gd(p.tabela, val);
                   const absD = Math.abs(parseFloat(d) || 0);
-                  const isOk = d === "0"; const isBad = d && !isOk && absD > 1; const isWarn = d && !isOk && !isBad;
+                  // Cor pela tolerância do próprio ponto ("0,5 + OU -" → 0,5); sem tolerância legível, 1.
+                  const tolN = tamNum(String(p.tol || "").replace(/[^\d.,]/g, " ").trim().split(/\s+/)[0]);
+                  const tolPonto = isNaN(tolN) ? 1 : tolN;
+                  const isOk = d === "0"; const isBad = d && !isOk && absD > tolPonto + 1e-9; const isWarn = d && !isOk && !isBad;
                   return (
                     <tr key={p.cod} style={pi2 % 2 ? { background: bg } : {}}>
                       <td style={{ ...td, textAlign: "center", fontWeight: 800, color: light, fontSize: "7.5px" }}>{p.cod}</td>
@@ -772,6 +776,15 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
                   );
                 })}</tbody>
               </table>
+              {/* Legenda das cores da diferença */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", marginTop: "6px", fontSize: "7.5px", color: muted }}>
+                {([[success, tr("Verde: dentro da medida da tabela")], [warn, tr("Amarelo: fora da medida, mas dentro da tolerância")], [danger, tr("Vermelho: fora da tolerância permitida")]] as [string, string][]).map(([cor, txt]) => (
+                  <span key={txt} style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: cor, display: "inline-block" }} />{txt}
+                  </span>
+                ))}
+              </div>
+              </>
             );
           })()}
 
