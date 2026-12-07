@@ -2,7 +2,8 @@
 // Resumo de cores por grupo de produto (Variantes): uma pizza por grupo com a
 // cor real de cada fatia, lista com quantidade e %, e a tabela grupo × cor.
 // Conta as variantes que chegam já filtradas (coleção, filtros, busca).
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import ScrollTable from "@/components/ui/ScrollTable";
 import { hexDaCor, nomeDaCor, codigoDaCor, corClara } from "@/lib/cores-hex";
 
@@ -73,7 +74,7 @@ function Pizza({ fatias, total, ativa, setAtiva }: { fatias: Fatia[]; total: num
   );
 }
 
-function CardGrupo({ grupo, destaque = false }: { grupo: Grupo; destaque?: boolean }) {
+function CardGrupo({ grupo, destaque = false, impressao = false }: { grupo: Grupo; destaque?: boolean; impressao?: boolean }) {
   const [ativa, setAtiva] = useState<string | null>(null);
   const fatias = useMemo(() => {
     const comCor = grupo.cores.filter(c => c.cor !== "—"), sem = grupo.cores.find(c => c.cor === "—");
@@ -84,7 +85,7 @@ function CardGrupo({ grupo, destaque = false }: { grupo: Grupo; destaque?: boole
   const nCores = grupo.cores.filter(c => c.cor !== "—").length;
   const ativaNaLista = (c: string) => ativa === c || (ativa === OUTRAS && !naPizza.has(c));
   return (
-    <div className="rounded-xl border p-3" style={{ borderColor: "var(--separator)", background: destaque ? "var(--bg-secondary)" : "var(--bg-primary)" }}>
+    <div className="rounded-xl border p-3 card-resumo" style={{ borderColor: "var(--separator)", background: destaque ? "var(--bg-secondary)" : "var(--bg-primary)" }}>
       <div className="flex items-baseline gap-2 mb-2">
         <span className="text-[13px] font-bold truncate">{grupo.g}</span>
         <span className="ml-auto whitespace-nowrap text-[12px] text-[var(--label-secondary)]">
@@ -94,7 +95,7 @@ function CardGrupo({ grupo, destaque = false }: { grupo: Grupo; destaque?: boole
       </div>
       <div className="flex gap-3 items-start">
         <Pizza fatias={fatias} total={grupo.total} ativa={ativa} setAtiva={setAtiva} />
-        <div className="flex-1 min-w-0" style={{ maxHeight: 132, overflowY: "auto" }}>
+        <div className="flex-1 min-w-0" style={impressao ? undefined : { maxHeight: 132, overflowY: "auto" }}>
           {grupo.cores.map(c => {
             const p = pct(c.n, grupo.total), on = ativaNaLista(c.cor), off = ativa && !on;
             return (
@@ -121,12 +122,109 @@ export default function ResumoCoresGrupo({ linhas, legenda, onClose }: { linhas:
   const trocaModo = (m: "graficos" | "tabela") => { setModo(m); try { localStorage.setItem("plm_var_resumo_modo", m); } catch {} };
   const { todos, grupos, ordemCores } = useMemo(() => agrupa(linhas), [linhas]);
   const contaGrupo = (g: Grupo, c: string) => g.cores.find(x => x.cor === c)?.n || 0;
+  const [imprimindo, setImprimindo] = useState(false);
+
+  // Exportar PDF: monta a versão de impressão num portal direto no <body> e
+  // chama window.print() (no iPhone/Mac: "Salvar em PDF"). O resto da página
+  // some só enquanto imprime. O nome sugerido do arquivo vem do document.title.
+  useEffect(() => {
+    if (!imprimindo) return;
+    const hoje = new Date();
+    const data = `${String(hoje.getDate()).padStart(2, "0")}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${hoje.getFullYear()}`;
+    const anterior = document.title;
+    document.body.classList.add("imprimindo-resumo-cores");
+    document.title = `Cores por grupo${legenda ? ` - ${legenda}` : ""} - ${data}`;
+    const fim = () => {
+      document.title = anterior;
+      document.body.classList.remove("imprimindo-resumo-cores");
+      window.removeEventListener("afterprint", fim);
+      setTimeout(() => setImprimindo(false), 300);
+    };
+    window.addEventListener("afterprint", fim);
+    const t = setTimeout(() => window.print(), 300);
+    return () => clearTimeout(t);
+  }, [imprimindo, legenda]);
+
+  const tabela = (impressao: boolean) => (
+    <table className={impressao ? "tabela-resumo-print" : "plm-table"} style={impressao ? undefined : { width: "max-content", minWidth: "100%" }}>
+      <thead><tr>
+        <th style={impressao ? { textAlign: "left" } : { position: "sticky", left: 0, zIndex: 5, background: "var(--bg-secondary)", minWidth: 170 }}>Grupo</th>
+        <th style={{ textAlign: "right" }}>Refs</th>
+        <th style={{ textAlign: "right" }}>Variantes</th>
+        {ordemCores.map(c => (
+          <th key={c} title={c === "—" ? "Ref sem cor na ficha" : c} style={{ textAlign: "center", minWidth: impressao ? undefined : 72, whiteSpace: "normal", lineHeight: 1.15, verticalAlign: "bottom" }}>
+            <div className="flex justify-center mb-1"><Amostra cor={c} size={impressao ? 9 : 11} /></div>
+            {codigoDaCor(c) && <div className={impressao ? "mini" : "text-[10px] text-[var(--label-tertiary)] font-normal"}>{codigoDaCor(c)}</div>}
+            <div className={impressao ? undefined : "text-[11px]"}>{nomeDaCor(c)}</div>
+          </th>
+        ))}
+      </tr></thead>
+      <tbody>
+        {[...grupos, { ...todos, g: "Total" }].map(g => {
+          const total = g.g === "Total";
+          const bg = total ? "var(--bg-secondary)" : "var(--bg-primary)";
+          return (
+            <tr key={g.g} style={total ? { background: bg } : undefined}>
+              <td style={impressao ? { fontWeight: total ? 700 : 600 } : { position: "sticky", left: 0, zIndex: 2, background: bg, fontWeight: total ? 700 : 600 }}>{g.g}</td>
+              <td className="tabnum" style={{ textAlign: "right", fontWeight: total ? 700 : undefined }}>{g.refs}</td>
+              <td className="tabnum" style={{ textAlign: "right", fontWeight: total ? 700 : 600 }}>{g.total}</td>
+              {ordemCores.map(c => {
+                const n = contaGrupo(g, c);
+                return (
+                  <td key={c} className="tabnum" style={{ textAlign: "center", fontWeight: total ? 700 : undefined }}>
+                    {n ? <><div>{n}</div><div className={impressao ? "mini" : "text-[10.5px] text-[var(--label-tertiary)] font-normal"}>{fmtPct(pct(n, g.total))}</div></> : <span style={{ color: "var(--label-quaternary)" }}>·</span>}
+                  </td>
+                );
+              })}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+
+  const resumoTexto = `${grupos.length} grupo${grupos.length !== 1 ? "s" : ""} · ${todos.refs} ref${todos.refs !== 1 ? "s" : ""} · ${todos.total} variante${todos.total !== 1 ? "s" : ""}${legenda ? ` · ${legenda}` : ""}`;
+  const rodape = <div className="text-[10.5px] text-[var(--label-quaternary)] mt-2">% sobre as variantes do grupo. Cores da pizza aproximadas pelo nome da cor. <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Amostra cor="—" size={8} /> Sem cor = ref ainda sem cor no Tec.01.</span></div>;
+
+  const impressao = imprimindo && typeof document !== "undefined" ? createPortal(
+    <div className="resumo-cores-print">
+      <style>{`
+        .resumo-cores-print { display: none; }
+        @media print {
+          body.imprimindo-resumo-cores > *:not(.resumo-cores-print) { display: none !important; }
+          body.imprimindo-resumo-cores .resumo-cores-print { display: block !important; background: white; color: #1C1C1E; }
+          @page { size: A4 ${modo === "tabela" ? "landscape" : "portrait"}; margin: 10mm; }
+          .resumo-cores-print .card-resumo { break-inside: avoid; page-break-inside: avoid; }
+          .tabela-resumo-print { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8px; }
+          .tabela-resumo-print th, .tabela-resumo-print td { border-bottom: 0.5px solid #D1D1D6; padding: 3px 2px; }
+          .tabela-resumo-print th { font-size: 7px; font-weight: 600; }
+          .tabela-resumo-print th:first-child { width: 90px; }
+          .tabela-resumo-print th:nth-child(2), .tabela-resumo-print th:nth-child(3) { width: 34px; }
+          .tabela-resumo-print .mini { font-size: 6.5px; color: #8E8E93; font-weight: 400; }
+          .tabela-resumo-print tr { break-inside: avoid; }
+        }
+      `}</style>
+      <div style={{ borderBottom: "2px solid #1C1C1E", paddingBottom: 6, marginBottom: 12 }}>
+        <div style={{ fontSize: 8, letterSpacing: "0.14em", fontWeight: 700, color: "#8E8E93" }}>AUSTRAL · PLM · VARIANTES</div>
+        <div style={{ fontSize: 18, fontWeight: 800 }}>Cores por grupo de produto</div>
+        <div style={{ fontSize: 10, color: "#636366" }}>{resumoTexto} · {new Date().toLocaleDateString("pt-BR")}</div>
+      </div>
+      {modo === "graficos" ? (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          {grupos.length > 1 && <CardGrupo grupo={todos} destaque impressao />}
+          {grupos.map(g => <CardGrupo key={g.g} grupo={g} impressao />)}
+        </div>
+      ) : tabela(true)}
+      {rodape}
+    </div>,
+    document.body,
+  ) : null;
 
   return (
     <div className="apple-card p-4 mb-4">
       <div className="flex items-center gap-3 mb-3 flex-wrap">
         <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--label-secondary)]">Cores por grupo de produto</span>
-        <span className="text-[12px] text-[var(--label-tertiary)]">{grupos.length} grupo{grupos.length !== 1 && "s"} · {todos.refs} ref{todos.refs !== 1 && "s"} · {todos.total} variante{todos.total !== 1 && "s"}{legenda ? ` · ${legenda}` : ""}</span>
+        <span className="text-[12px] text-[var(--label-tertiary)]">{resumoTexto}</span>
         <div className="ml-auto flex items-center gap-2">
           <div className="inline-flex rounded-lg p-0.5" style={{ background: "var(--bg-secondary)" }}>
             {(["graficos", "tabela"] as const).map(m => (
@@ -136,6 +234,7 @@ export default function ResumoCoresGrupo({ linhas, legenda, onClose }: { linhas:
               </button>
             ))}
           </div>
+          <button onClick={() => setImprimindo(true)} disabled={todos.total === 0 || imprimindo} className="text-[12px] font-medium px-2.5 py-1.5 rounded-lg disabled:opacity-40" style={{ background: "var(--bg-secondary)", color: "var(--label-primary)" }} title="Exportar o resumo em PDF (Gráficos ou Tabela, como estiver na tela)">Exportar PDF</button>
           <button onClick={onClose} className="text-[12px] text-[var(--label-tertiary)]">Fechar</button>
         </div>
       </div>
@@ -147,43 +246,10 @@ export default function ResumoCoresGrupo({ linhas, legenda, onClose }: { linhas:
           {grupos.map(g => <CardGrupo key={g.g} grupo={g} />)}
         </div>
       ) : (
-        <ScrollTable><table className="plm-table" style={{ width: "max-content", minWidth: "100%" }}>
-          <thead><tr>
-            <th style={{ position: "sticky", left: 0, zIndex: 5, background: "var(--bg-secondary)", minWidth: 170 }}>Grupo</th>
-            <th style={{ textAlign: "right" }}>Refs</th>
-            <th style={{ textAlign: "right" }}>Variantes</th>
-            {ordemCores.map(c => (
-              <th key={c} title={c === "—" ? "Ref sem cor na ficha" : c} style={{ textAlign: "center", minWidth: 72, whiteSpace: "normal", lineHeight: 1.15, verticalAlign: "bottom" }}>
-                <div className="flex justify-center mb-1"><Amostra cor={c} size={11} /></div>
-                {codigoDaCor(c) && <div className="text-[10px] text-[var(--label-tertiary)] font-normal">{codigoDaCor(c)}</div>}
-                <div className="text-[11px]">{nomeDaCor(c)}</div>
-              </th>
-            ))}
-          </tr></thead>
-          <tbody>
-            {[...grupos, { ...todos, g: "Total" }].map(g => {
-              const total = g.g === "Total";
-              const bg = total ? "var(--bg-secondary)" : "var(--bg-primary)";
-              return (
-                <tr key={g.g} style={total ? { background: bg } : undefined}>
-                  <td style={{ position: "sticky", left: 0, zIndex: 2, background: bg, fontWeight: total ? 700 : 600 }}>{g.g}</td>
-                  <td className="tabnum" style={{ textAlign: "right", fontWeight: total ? 700 : undefined }}>{g.refs}</td>
-                  <td className="tabnum" style={{ textAlign: "right", fontWeight: total ? 700 : 600 }}>{g.total}</td>
-                  {ordemCores.map(c => {
-                    const n = contaGrupo(g, c);
-                    return (
-                      <td key={c} className="tabnum" style={{ textAlign: "center", fontWeight: total ? 700 : undefined }}>
-                        {n ? <><div>{n}</div><div className="text-[10.5px] text-[var(--label-tertiary)] font-normal">{fmtPct(pct(n, g.total))}</div></> : <span style={{ color: "var(--label-quaternary)" }}>·</span>}
-                      </td>
-                    );
-                  })}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table></ScrollTable>
+        <ScrollTable>{tabela(false)}</ScrollTable>
       )}
-      <div className="text-[10.5px] text-[var(--label-quaternary)] mt-2">% sobre as variantes do grupo. Cores da pizza aproximadas pelo nome da cor. <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Amostra cor="—" size={8} /> Sem cor = ref ainda sem cor no Tec.01.</span></div>
+      {rodape}
+      {impressao}
     </div>
   );
 }
