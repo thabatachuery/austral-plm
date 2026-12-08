@@ -11,7 +11,7 @@ import { montarAviamentosDaFicha, custoAviamentosPorPeca } from "@/lib/etiquetas
 import { COR_PALETTE } from "@/lib/cor-palette";
 import { useAuth } from "@/lib/auth-context";
 import { nomeUsuario } from "@/lib/utils";
-import { STATUS_ESTILO } from "@/lib/constants";
+import { STATUS_ESTILO, temporadaAtualEm } from "@/lib/constants";
 import { tamanhosParaExibir, valorNoTamanho, calcularDaBase, graduacaoEspecial, tamanhoBaseDaTabela, num as tamNum } from "@/lib/tamanhos";
 import { criarTradutor, rotuloProva, rotuloFotosProva, rotuloAnotacoesProva, nomeTipoEstamparia, tituloFichaEstamparia, traduzirPontoMedida } from "@/lib/ficha-i18n";
 import FichaPDF from "./FichaPDF";
@@ -197,7 +197,8 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
       // Mantém a temporada recém-adicionada que ainda não foi salva.
       setColecaoOpts(prev => [...opts, ...prev.filter(c => !opts.includes(c))]);
       // Aberta de um filtro de coleção: já cai na temporada filtrada.
-      if (opts.length > 0 && selectedColecao === null) setSelectedColecao(opts.includes(row._temporada) ? row._temporada : opts[0]);
+      // Sem filtro, abre na temporada em desenvolvimento agora (VERÃO 28...).
+      if (opts.length > 0 && selectedColecao === null) setSelectedColecao(opts.includes(row._temporada) ? row._temporada : temporadaAtualEm(opts) || opts[0]);
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row.ref, isClassic]);

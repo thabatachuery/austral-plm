@@ -13,7 +13,7 @@ import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/c
 import { subscribeRealtime } from "@/lib/realtime";
 import TecidoSwatch from "@/components/ui/TecidoSwatch";
 import { useToast } from "@/components/ui/Toast";
-import { STATUS_ESTILO } from "@/lib/constants";
+import { STATUS_ESTILO, temporadaAtualEm } from "@/lib/constants";
 import MultiSelect, { normalizarFiltros, comFiltro } from "@/components/ui/MultiSelect";
 import { exportToExcel } from "@/lib/export-excel";
 import { useColunas } from "@/components/ui/ColunasMenu";
@@ -157,7 +157,16 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
   const coresDe = (ref: string): string[] => {
     const m = mapa[ref]; if (!m) return [];
     if (colecaoAtiva && m.fichas_por_colecao?.[colecaoAtiva]?.length) return m.fichas_por_colecao[colecaoAtiva];
+    // Sem filtro: clássico mostra as cores da temporada em desenvolvimento agora.
+    const atual = !colecaoAtiva ? temporadaAtualEm(Object.keys(m.fichas_por_colecao || {})) : undefined;
+    if (atual && m.fichas_por_colecao[atual]?.length) return m.fichas_por_colecao[atual];
     return m.cores || [];
+  };
+  const temporadaDe = (row: any): string => {
+    const ref = String(row.ref).trim();
+    const fpc = mapa[ref]?.fichas_por_colecao || {};
+    const t = colecaoAtiva ? (fpc[colecaoAtiva]?.length ? colecaoAtiva : "") : (temporadaAtualEm(Object.keys(fpc)) || "");
+    return temporadaChave(row.colecao, t);
   };
 
   // Mostruário (pedir / usar antigo) de cada ref, sem as cores canceladas no LINE.
@@ -165,7 +174,7 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
   const linesMapa = useLines();
   const mostInfoDe = (row: any): MostInfo => {
     const ref = String(row.ref).trim();
-    const temporada = temporadaChave(row.colecao, colecaoAtiva && mapa[ref]?.fichas_por_colecao?.[colecaoAtiva]?.length ? colecaoAtiva : "");
+    const temporada = temporadaDe(row);
     const cores = coresDe(ref).filter(c => c && !corCancelada(linesMapa, row.id, c, temporada));
     const acoes = cores.map(c => getMost(mostMapa, row.id, temporada, c));
     const r = resumoMostruario(acoes);

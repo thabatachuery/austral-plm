@@ -40,19 +40,10 @@ export type MostMap = Record<string, MostReg>;
 
 export const mostKey = (produtoId: number, temporada: string | null | undefined, cor: string) => `${produtoId}|${temporada || ""}|${cor}`;
 
-/**
- * A decisão de uma cor. Procura na temporada pedida; se não houver, tenta a
- * outra forma da mesma ref — a ref que virou clássico (estava sem temporada)
- * ou deixou de ser (estava com temporada) não perde o que foi marcado.
- */
+/** A decisão de uma cor, só na temporada pedida ("" = coleção do próprio produto). */
 export function getMost(map: MostMap, produtoId: number, temporada: string | null | undefined, cor: string): MostAcao | null {
   if (!cor || cor === "—") return null;
-  const t = temporada || "";
-  const exato = map[mostKey(produtoId, t, cor)];
-  if (exato) return exato.acao;
-  if (t) return map[mostKey(produtoId, "", cor)]?.acao ?? null;
-  for (const r of Object.values(map)) if (r.produto_id === produtoId && r.cor === cor && r.acao) return r.acao;
-  return null;
+  return map[mostKey(produtoId, temporada || "", cor)]?.acao ?? null;
 }
 
 export type MostResumo = { tipo: MostResumoTipo | null; texto: string; pedir: number; antigo: number; sem: number; total: number };

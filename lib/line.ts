@@ -11,9 +11,9 @@
 //   Cancelar cor não mexe no Status atual.
 // - Cor cancelada no LINE some do PDF da ficha (ver semCoresCanceladas).
 // - Nada disso dispara o popup de alerta de SKU liberado.
-// - Por TEMPORADA (migration 049): vale na temporada em que foi preenchido.
-//   temporada "" = ref normal e tudo o que foi preenchido antes da 049 — numa
-//   temporada sem registro próprio, o "" ainda aparece (legado).
+// - Por TEMPORADA (migration 049): vale só na temporada em que foi preenchido.
+//   temporada "" = a coleção do próprio produto. O que foi preenchido antes da
+//   049 foi para a VERÃO 28 (migration 050).
 import { STATUS_ESTILO } from "@/lib/constants";
 
 export type LineNum = 1 | 2;
@@ -55,7 +55,7 @@ export type LineMap = Record<string, LineReg>;
 
 export const lineKey = (produtoId: number, cor: string, line: LineNum, temporada = "") => `${produtoId}:${temporada || ""}:${cor || ""}:${line}`;
 export const getLine = (map: LineMap, produtoId: number, cor: string, line: LineNum, temporada = ""): LineReg | undefined =>
-  map[lineKey(produtoId, cor, line, temporada)] || (temporada ? map[lineKey(produtoId, cor, line, "")] : undefined);
+  map[lineKey(produtoId, cor, line, temporada)];
 
 /** Temporada da chave: a coleção do próprio produto (ou nenhuma) vira "". */
 export const temporadaChave = (colecaoProduto: string | null | undefined, temporada: string | null | undefined) =>
@@ -70,12 +70,12 @@ export const fmtDataLine = (iso?: string | null) => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
 };
 
-/** Cores com registro próprio de LINE (cor ≠ "") de uma referência, na temporada (ou legado). */
+/** Cores com registro próprio de LINE (cor ≠ "") de uma referência, na temporada. */
 export function coresComLine(map: LineMap, produtoId: number, temporada = ""): string[] {
   const s = new Set<string>();
   for (const r of Object.values(map)) {
     const t = r.temporada || "";
-    if (r.produto_id === produtoId && r.cor && (t === temporada || t === "")) s.add(r.cor);
+    if (r.produto_id === produtoId && r.cor && t === temporada) s.add(r.cor);
   }
   return Array.from(s);
 }

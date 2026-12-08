@@ -1,3 +1,12 @@
+// Temporada em desenvolvimento agora. Sem filtro de coleção, é nela que o
+// LINE e o mostruário de ref com mais de uma temporada são lidos e gravados,
+// e é a temporada que a ficha do clássico abre. Trocar aqui na virada.
+export const TEMPORADA_ATUAL = "VERÃO 28";
+const normTemp = (s: string | null | undefined) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+export const ehTemporadaAtual = (s: string | null | undefined) => !!s && normTemp(s) === normTemp(TEMPORADA_ATUAL);
+/** A temporada atual dentro de uma lista (do jeito que está escrita nela), ou undefined. */
+export const temporadaAtualEm = (lista: string[]) => lista.find(ehTemporadaAtual);
+
 // Status de desenvolvimento (aba Estilo)
 export const STATUS_ESTILO = {
   DESENVOLVIMENTO:       "DESENVOLVIMENTO",

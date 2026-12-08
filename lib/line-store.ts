@@ -46,9 +46,7 @@ export function getMapaLines(): LineMap { return mapa; }
 
 function aplicarLocal(produtoId: number, cor: string, line: LineNum, patch: Partial<LineReg>, temporada = "") {
   const k = lineKey(produtoId, cor, line, temporada);
-  // Primeira gravação na temporada parte do legado (""), se houver.
-  const legado = temporada ? mapa[lineKey(produtoId, cor, line, "")] : undefined;
-  const base: LineReg = mapa[k] || (legado ? { ...legado, temporada } : null) || { produto_id: produtoId, temporada, cor: cor || "", line, status: null, data: null, obs: null, obs_ok: false, obs_ok_por: null, obs_ok_em: null, status_anterior: null };
+  const base: LineReg = mapa[k] || { produto_id: produtoId, temporada, cor: cor || "", line, status: null, data: null, obs: null, obs_ok: false, obs_ok_por: null, obs_ok_em: null, status_anterior: null };
   mapa = { ...mapa, [k]: { ...base, ...patch } };
 }
 
@@ -59,7 +57,6 @@ export async function gravarLine(produtoId: number, cor: string, line: LineNum, 
   const antes = mapa[k];
   aplicarLocal(produtoId, cor, line, patch, temporada);
   avisar();
-  // Grava o registro inteiro: na 1ª vez numa temporada leva junto o que vinha do legado.
   const { produto_id: _p, temporada: _t, cor: _c, line: _l, ...campos } = mapa[k];
   void _p; void _t; void _c; void _l;
   const err = await upsertLine(produtoId, cor, line, { ...campos, ...patch }, temporada);

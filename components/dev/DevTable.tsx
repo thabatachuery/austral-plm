@@ -7,7 +7,7 @@ import COLUMNS from "@/lib/columns";
 import { fetchCadastros, fetchTecidos, fetchNomesTabelasMedidas, updateProdutoFields, insertProduto, deleteProduto, cloneProduto, criarAlerta, novoGrupoAlerta, aplicarMostruarioLiberadoNoFluxo } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
 import { exportToExcel, fmtExcelDate } from "@/lib/export-excel";
-import { STATUS_ESTILO, STATUS_COMPRAS_OPTS } from "@/lib/constants";
+import { TEMPORADA_ATUAL, ehTemporadaAtual, temporadaAtualEm, STATUS_ESTILO, STATUS_COMPRAS_OPTS } from "@/lib/constants";
 import { fmtBRL, nomeUsuario } from "@/lib/utils";
 
 // Status em que qualquer alteração dispara o popup de alerta pros outros usuários.
@@ -271,9 +271,13 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     if (colecaoAtiva) return temporadaChave(r.colecao, colecaoAtiva === r.colecao || !ts.includes(colecaoAtiva) ? "" : colecaoAtiva);
     const opcoes = classico ? ts : ["", ...ts.filter(t => t !== r.colecao)];
     if (opcoes.length <= 1) return opcoes[0] ?? "";
+    // Sem filtro: a temporada em desenvolvimento agora (lib/constants).
+    if (!classico && ehTemporadaAtual(r.colecao)) return "";
+    const atual = temporadaAtualEm(ts);
+    if (atual) return atual;
     return null;
   };
-  const AVISO_TEMPORADA = "Esta referência tem mais de uma temporada: escolha a temporada nos botões de coleção para preencher.";
+  const AVISO_TEMPORADA = `Esta referência tem mais de uma temporada e nenhuma é a ${TEMPORADA_ATUAL}: escolha a temporada nos botões de coleção para preencher.`;
 
   // Cores da ref que entram no total do Mostruário: as do Tec.01 da temporada
   // (sem temporada definida, todas), menos as canceladas no LINE.
