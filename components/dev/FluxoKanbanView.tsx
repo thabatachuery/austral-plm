@@ -5,6 +5,8 @@ import { fetchFluxoKanban, fetchMapaColecao, moverFluxo, salvarFluxoMeta, atuali
 import {
   ETAPAS, TOTAL_ETAPAS, etapaInfo, refCancelada, AREA_NOME, podeMoverPara, hojeISO, addDias, diasEntre, fmtBR,
   prazoPreProducao, provasDaFicha, encadearAutomaticos, metaAoEntrar,
+  metaRepil, gravaRepil, repilAberta, repilAtrasada, repilotagensDe, prevPadraoRepil, PRAZO_REPIL_DIAS, REPIL_TIPO_NOME,
+  type Repil, type RepilTipo,
   type FluxoEstado, type FluxoEvento, type FluxoMeta, type LinxFluxo, type Movimento, type PermFluxo,
 } from "@/lib/fluxo";
 import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/colecao";
@@ -13,6 +15,21 @@ import TecidoSwatch from "@/components/ui/TecidoSwatch";
 import { useToast } from "@/components/ui/Toast";
 import { STATUS_ESTILO } from "@/lib/constants";
 import MultiSelect, { normalizarFiltros, comFiltro } from "@/components/ui/MultiSelect";
+import { exportToExcel } from "@/lib/export-excel";
+import { useColunas } from "@/components/ui/ColunasMenu";
+import { useMostruarios } from "@/lib/mostruario-store";
+import { useLines } from "@/lib/line-store";
+import { corCancelada } from "@/lib/line";
+import { getMost, resumoMostruario, MOST_RESUMO, MOST_TOM, type MostResumoTipo } from "@/lib/mostruario";
+
+// Filtros extras do quadro (não são colunas do produto).
+const FILTRO_REPIL = "_repil", FILTRO_MOST = "_most";
+const REPIL_OPC = ["Repilotando piloto", "Repilotando produção", "Recebida — aguardando prova", "Repilotagem atrasada", "Já teve repilotagem", "Nunca repilotou"];
+const MOST_SEM_DEF = "Sem definir (pedir / antigo)";
+const MOST_OPC = [MOST_RESUMO.PEDIR, MOST_RESUMO.ANTIGO, MOST_RESUMO.PARCIAL, MOST_SEM_DEF];
+const FILTRO_ROTULO: Record<string, string> = { [FILTRO_REPIL]: "Repilotagem", [FILTRO_MOST]: "Mostruário" };
+// Mostruário da ref (pedir x usar antigo, por cor — o mesmo da ficha e das Variantes).
+type MostInfo = { tipo: MostResumoTipo | null; rotulo: string; pedir: string[]; sem: number; total: number };
 
 // Mesmos filtros do Desenvolvimento (selects de cadastro, menos coleção — que
 // vira o seletor de pílulas — e forn. tecido).
@@ -44,7 +61,9 @@ interface Props {
   onOpenFicha?: (row: any) => void;
 }
 
-type Dialogo = { ref: string; alvo: number } | null;
+// repilPiloto: "Piloto reprovado" — volta pra 02 abrindo uma repilotagem de piloto.
+type Dialogo = { ref: string; alvo: number; repilPiloto?: boolean } | null;
+type DadosRepil = { tipo?: RepilTipo; prova?: string; prev?: string };
 
 export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, userNome, onOpenFicha }: Props) {
   const [loading, setLoading] = useState(true);
@@ -63,6 +82,7 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [dlgLote, setDlgLote] = useState<number | null>(null);
   const [dlgPrev, setDlgPrev] = useState<string | null>(null);
+  const [dlgRepil, setDlgRepil] = useState<string | null>(null);
   const alternar = (ref: string) => setSel(prev => { const n = new Set(prev); if (n.has(ref)) n.delete(ref); else n.add(ref); return n; });
   const sairDaSelecao = () => { setSelecionando(false); setSel(new Set()); setDlgLote(null); };
   const [arrastando, setArrastando] = useState<string | null>(null);
@@ -120,10 +140,10 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
   const uv = (k: string): string[] => Array.from(new Set(ativos.map((r: any) => r[k]).filter(Boolean))).sort() as string[];
   const sf2 = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
 
-  const filtrados = useMemo(() => {
+  const filtradosBase = useMemo(() => {
     let f = ativos;
     if (colecoesAtivas.length) f = f.filter((x: any) => colecoesAtivas.some(c => naColecao(x, c, temporadasPorRef)));
-    Object.entries(fl).forEach(([k, v]) => { if (v.length) f = f.filter((x: any) => v.includes(x[k])); });
+    Object.entries(fl).forEach(([k, v]) => { if (v.length && !k.startsWith("_")) f = f.filter((x: any) => v.includes(x[k])); });
     if (search) {
       const q = search.toLowerCase();
       f = f.filter((x: any) => [x.ref, x.desc, x.descricao, x.tecido, x.composicao, x.fornecedor, x.forn_tecido, x.estilista, x.tab_medidas].map(v => v || "").join(" ").toLowerCase().includes(q));
@@ -137,6 +157,41 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     if (colecaoAtiva && m.fichas_por_colecao?.[colecaoAtiva]?.length) return m.fichas_por_colecao[colecaoAtiva];
     return m.cores || [];
   };
+
+  // Mostruário (pedir / usar antigo) de cada ref, sem as cores canceladas no LINE.
+  const mostMapa = useMostruarios();
+  const linesMapa = useLines();
+  const mostInfoDe = (row: any): MostInfo => {
+    const ref = String(row.ref).trim();
+    const temporada = colecaoAtiva && mapa[ref]?.fichas_por_colecao?.[colecaoAtiva]?.length ? colecaoAtiva : "";
+    const cores = coresDe(ref).filter(c => c && !corCancelada(linesMapa, row.id, c));
+    const acoes = cores.map(c => getMost(mostMapa, row.id, temporada, c));
+    const r = resumoMostruario(acoes);
+    return { tipo: r.tipo, rotulo: r.tipo && !r.sem ? r.texto : MOST_SEM_DEF, pedir: cores.filter((_, i) => acoes[i] === "PEDIR"), sem: r.sem, total: r.total };
+  };
+  const casaRepil = (op: string, e: FluxoEstado): boolean => {
+    const ab = repilAberta(e);
+    switch (op) {
+      case "Repilotando piloto": return ab?.tipo === "PILOTO" && !ab.recebida;
+      case "Repilotando produção": return ab?.tipo === "PRODUCAO" && !ab.recebida;
+      case "Recebida — aguardando prova": return !!ab?.recebida;
+      case "Repilotagem atrasada": return repilAtrasada(ab, hoje);
+      case "Já teve repilotagem": return repilotagensDe(e).length > 0;
+      case "Nunca repilotou": return repilotagensDe(e).length === 0;
+      default: return false;
+    }
+  };
+  const filtrados = useMemo(() => {
+    const vr = fl[FILTRO_REPIL] || [], vm = fl[FILTRO_MOST] || [];
+    if (!vr.length && !vm.length) return filtradosBase;
+    return filtradosBase.filter((x: any) => {
+      const ref = String(x.ref).trim();
+      if (vr.length && !vr.some(o => casaRepil(o, estadoDe(ref)))) return false;
+      if (vm.length && !vm.includes(mostInfoDe(x).rotulo)) return false;
+      return true;
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtradosBase, fl, estados, mostMapa, linesMapa, mapa, colecaoAtiva, hoje]);
 
   /* ── mini dashboard do fluxo ──
      Conta sobre o recorte dos filtros; clicar num item restringe o quadro
@@ -175,6 +230,7 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
       { key: "ag_piloto", label: "Aguardando piloto",                test: entre(2, 2) },
       { key: "em_prova",  label: "Piloto recebida / em prova",       test: entre(3, 4) },
       { key: "laudo",     label: "Laudo de mostruário enviado",      test: entre(5, 5) },
+      { key: "repil_pil", label: "Repilotando piloto",               test: e => { const r = repilAberta(e); return r?.tipo === "PILOTO" && !r.recebida; } },
     ]},
     { grupo: "Mostruário", cor: FASES[1].cor, itens: [
       { key: "ficha_comp", label: "Ficha entregue p/ compras",       test: entre(6, 6) },
@@ -186,7 +242,8 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     { grupo: "Produção", cor: FASES[2].cor, itens: [
       { key: "prova_prod", label: "Prova de produção",               test: entre(10, 10) },
       { key: "aprovada",   label: "Aprovada / laudo / ficha p/ compras", test: entre(12, 14) },
-      { key: "repil",      label: "Repilotando",                     test: entre(11, 11) },
+      { key: "repil",      label: "Repilotando — aguardando fornecedor", test: e => { const r = repilAberta(e); return r?.tipo === "PRODUCAO" && !r.recebida; } },
+      { key: "repil_rec",  label: "Repilotagem recebida — aguardando prova", test: e => { const r = repilAberta(e); return r?.tipo === "PRODUCAO" && !!r.recebida; } },
       { key: "compras",    label: "Em compras (Linx, pedido, explosão)", test: entre(15, 18) },
     ]},
     { grupo: "Pré-produção", cor: FASES[3].cor, itens: [
@@ -195,6 +252,7 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     ]},
     { grupo: "Atenção", cor: "#d70015", itens: [
       { key: "atrasado", label: "Previsão de piloto ou mostruário vencida", test: e => atrasado(e) },
+      { key: "repil_atr", label: "Repilotagem com previsão vencida", test: e => repilAtrasada(repilAberta(e), hoje) },
       { key: "parado",   label: "Parados há mais de 14 dias",        test: e => parado(e) },
       { key: "pre_venc", label: "Pré-produção com prazo vencido",    test: e => preVencida(e) },
     ]},
@@ -260,14 +318,14 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
   }, [loading, erro, linxPronto]);
 
   /* ── mover ── */
-  const abrirMover = (ref: string, alvo: number) => {
+  const abrirMover = (ref: string, alvo: number, repilPiloto = false) => {
     if (alvo < 1 || alvo > TOTAL_ETAPAS) return;
     if (!podeMoverPara(alvo, perm)) { showError(`Só ${AREA_NOME[etapaInfo(alvo).a]} move para “${etapaInfo(alvo).t}”.`); return; }
     setDetalhe(null);
-    setDlg({ ref, alvo });
+    setDlg({ ref, alvo, repilPiloto });
   };
 
-  type DadosMover = { data: string; meta: Partial<FluxoMeta>; todasCores?: boolean };
+  type DadosMover = { data: string; meta: Partial<FluxoMeta>; todasCores?: boolean; repil?: DadosRepil };
   const moverUm = async (ref: string, alvo: number, dados: DadosMover): Promise<string | null> => {
     const e = estadoDe(ref);
     const para = alvo;
@@ -281,6 +339,13 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     if (alvo === 8 && meta.prevMost) obs = `Previsão do mostruário ${fmtBR(meta.prevMost)}`;
     if (alvo === 19 && meta.preEntrega) obs = `Entrega da pré-produção ${fmtBR(meta.preEntrega)}`;
     meta = metaAoEntrar(para, meta, ref, linx);
+    // Repilotagem: prova reprovada + previsão (30 dias da prova, editável) ao
+    // abrir; chegada e nova prova conforme o card anda (lib/fluxo.ts).
+    meta = metaRepil(e.etapa, para, ciclo, dados.data, meta, dados.repil);
+    if (alvo === 11 || dados.repil?.tipo === "PILOTO") {
+      const r = repilAberta({ etapa: para, ciclo, desde: dados.data, meta });
+      if (r) obs = `${r.tipo === "PILOTO" ? `Piloto reprovado — repilotagem ${r.n}` : obs} · prova ${fmtBR(r.prova)} · previsão ${fmtBR(r.prev)}`;
+    }
     const m: Movimento = { de: e.etapa, para, ciclo, data: dados.data, por: userNome, auto: false, obs, meta };
     const err = await moverFluxo(ref, m);
     if (err) return err;
@@ -303,7 +368,9 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     const e = estadoDe(ref);
     const campo = CAMPO_PREVISAO[e.etapa];
     if (!campo) return;
-    const meta: FluxoMeta = { ...e.meta, [campo.meta]: valor || undefined };
+    let meta: FluxoMeta = { ...e.meta, [campo.meta]: valor || undefined };
+    const rp = e.etapa === 2 ? repilAberta(e) : null;
+    if (rp && valor) meta = gravaRepil(meta, { ...rp, prev: valor });
     const obs = valor ? `${campo.rotulo}: ${fmtBR(valor)}` : `${campo.rotulo} apagada`;
     const err = await atualizarPrevisaoFluxo(ref, e.etapa, e.ciclo, meta, { [campo.coluna]: valor || null }, obs, userNome);
     if (err) { showError(`Não foi possível salvar: ${err}`); return; }
@@ -311,6 +378,32 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     setEventos(prev => [...prev, { produto_ref: ref, etapa: e.etapa, ciclo: e.ciclo, data: hoje, por: userNome, auto: false, obs }]);
     setDlgPrev(null);
     success(`${ref} · ${obs}`);
+  };
+
+  // Repilotagem em aberto: corrigir a prova / previsão e (produção) marcar a
+  // chegada. Piloto: a previsão também é a "previsão do piloto" da etapa 02.
+  const salvarRepil = async (ref: string, patch: Partial<Repil>, obs: string) => {
+    const e = estadoDe(ref);
+    const atual = repilAberta(e);
+    if (!atual) return;
+    const novo = { ...atual, ...patch };
+    let meta = gravaRepil(e.meta, novo);
+    let campos: Record<string, string | null>;
+    if (novo.tipo === "PILOTO") { meta = { ...meta, prevPiloto: novo.prev || undefined }; campos = e.etapa === 2 ? { prev_entrega_piloto: novo.prev || null } : {}; }
+    else campos = { data_entrega_repilotagem: novo.recebida || null };
+    const err = await atualizarPrevisaoFluxo(ref, e.etapa, e.ciclo, meta, campos, obs, userNome);
+    if (err) { showError(`Não foi possível salvar: ${err}`); return; }
+    setEstados(prev => ({ ...prev, [ref]: { ...e, meta } }));
+    setEventos(prev => [...prev, { produto_ref: ref, etapa: e.etapa, ciclo: e.ciclo, data: hoje, por: userNome, auto: false, obs }]);
+    setDlgRepil(null);
+    success(`${ref} · ${obs}`);
+  };
+
+  // Data sugerida da prova reprovada: a última prova reprovada da ficha do
+  // tipo certo (produção ou piloto); sem ela, o dia da mudança.
+  const provaReprovadaDe = (ref: string, tipo: RepilTipo): string | undefined => {
+    const ehProd = (t: string) => /PRODU/.test(t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase());
+    return [...provasDaFicha(provaInfos[ref] || [])].reverse().find(x => /REPROVADO/i.test(x.status) && (tipo === "PRODUCAO" ? ehProd(x.tipo) : !ehProd(x.tipo)))?.data;
   };
 
   // Lote: mesma data e mesmas respostas para todos. No mostruário, "todas as
@@ -321,7 +414,8 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     let ok = 0; const falhas: string[] = [];
     for (const ref of refs) {
       const meta = alvo === 9 ? { ...dados.meta, coresEntregues: dados.todasCores ? coresDe(ref) : [] } : dados.meta;
-      const err = await moverUm(ref, alvo, { ...dados, meta });
+      const repil = alvo === 11 ? { ...dados.repil, prova: dados.repil?.prova || provaReprovadaDe(ref, "PRODUCAO") } : undefined;
+      const err = await moverUm(ref, alvo, { ...dados, meta, repil });
       if (err) falhas.push(ref); else ok++;
     }
     sairDaSelecao();
@@ -397,6 +491,14 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
                 <MultiSelect value={fl[c.key] || []} options={uv(c.key)} onChange={v => sf2(c.key, v)} className="text-[12px] py-1.5" />
               </div>
             ))}
+            <div>
+              <label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">Repilotagem / prova</label>
+              <MultiSelect value={fl[FILTRO_REPIL] || []} options={REPIL_OPC} onChange={v => sf2(FILTRO_REPIL, v)} className="text-[12px] py-1.5" />
+            </div>
+            <div>
+              <label className="text-[11px] text-[var(--label-secondary)] mb-1 block font-medium">Mostruário</label>
+              <MultiSelect value={fl[FILTRO_MOST] || []} options={MOST_OPC} onChange={v => sf2(FILTRO_MOST, v)} className="text-[12px] py-1.5" />
+            </div>
           </div>
         </div>
       )}
@@ -408,8 +510,8 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
             const c = COLUMNS.find(x => x.key === k);
             return (
               <span key={k} className="inline-flex items-center gap-1 bg-blue-50 text-[var(--system-blue)] rounded-lg px-2.5 py-1 text-[12px] font-medium">
-                <span className="text-blue-300">{c?.label}:</span>{v.join(", ")}
-                <button onClick={() => sf2(k, [])} className="ml-0.5 text-blue-300 hover:text-[var(--system-blue)]" aria-label={`Remover filtro ${c?.label}`}>×</button>
+                <span className="text-blue-300">{c?.label || FILTRO_ROTULO[k]}:</span>{v.join(", ")}
+                <button onClick={() => sf2(k, [])} className="ml-0.5 text-blue-300 hover:text-[var(--system-blue)]" aria-label={`Remover filtro ${c?.label || FILTRO_ROTULO[k]}`}>×</button>
               </span>
             );
           })}
@@ -530,6 +632,17 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
           </div>
         );
       })}
+      {mostrarResumo && ([
+        { titulo: "Mostruário por fornecedor", rotulo: "Fornecedor", campo: "fornecedor", vazio: "Sem fornecedor" },
+        { titulo: "Mostruário por grupo de produto", rotulo: "Grupo", campo: "grupo", vazio: "Sem grupo" },
+      ] as const).map(b => (
+        <PainelMostruario key={b.campo} {...b} refs={filtrados} estadoDe={estadoDe} mostInfoDe={mostInfoDe} hoje={hoje}
+          filtrado={fl[b.campo] || []} onFiltrar={v => sf2(b.campo, v)} />
+      ))}
+      {mostrarResumo && (
+        <PainelRepil refs={filtrados} estadoDe={estadoDe} statusPorRef={statusPorRef} hoje={hoje}
+          onDetalhe={ref => setDetalhe(ref)} />
+      )}
       {itensAtivos.length > 0 && (
         <div className="flex items-center gap-2 mb-3 text-[12px]">
           <span className="inline-flex items-center gap-1 bg-blue-50 text-[var(--system-blue)] rounded-lg px-2.5 py-1 font-medium">
@@ -598,12 +711,13 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
                 <div className="flex-1 overflow-y-auto px-2 pb-2.5 flex flex-col gap-2 min-h-[40px]">
                   {cards.length === 0 && <div className="text-[12px] text-[var(--label-tertiary)] text-center py-4">Nenhuma ref nesta etapa</div>}
                   {cards.map((r: any) => (
-                    <Cartao key={r.ref} row={r} mapa={mapa[String(r.ref).trim()]} cores={coresDe(String(r.ref).trim())}
+                    <Cartao key={r.ref} row={r} mapa={mapa[String(r.ref).trim()]} cores={coresDe(String(r.ref).trim())} most={mostInfoDe(r)}
                       estado={estadoDe(String(r.ref).trim())} hoje={hoje} perm={perm} arrastavel={!!ponteiroFino}
                       onDragStart={() => setArrastando(String(r.ref).trim())} onDragEnd={() => { setArrastando(null); setSobre(null); }}
                       onAvancar={(alvo) => abrirMover(String(r.ref).trim(), alvo)} onDetalhe={() => setDetalhe(String(r.ref).trim())}
                       selecionando={selecionando} marcado={sel.has(String(r.ref).trim())} onAlternar={() => alternar(String(r.ref).trim())}
-                      onPrevisao={() => setDlgPrev(String(r.ref).trim())} />
+                      onPrevisao={() => setDlgPrev(String(r.ref).trim())} onRepil={() => setDlgRepil(String(r.ref).trim())}
+                      onPilotoReprovado={() => abrirMover(String(r.ref).trim(), 2, true)} />
                   ))}
                 </div>
               </section>
@@ -614,7 +728,9 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
 
       {dlg && (
         <DialogoMover ref_={dlg.ref} alvo={dlg.alvo} row={ativos.find((r: any) => String(r.ref).trim() === dlg.ref)} estado={estadoDe(dlg.ref)}
-          cores={coresDe(dlg.ref)} hoje={hoje} onCancel={() => setDlg(null)} onConfirm={dados => confirmarMover(dlg.ref, dlg.alvo, dados)} />
+          cores={coresDe(dlg.ref)} hoje={hoje} repilPiloto={dlg.repilPiloto}
+          provaSugerida={dlg.alvo === 11 ? provaReprovadaDe(dlg.ref, "PRODUCAO") : dlg.repilPiloto ? provaReprovadaDe(dlg.ref, "PILOTO") : undefined}
+          onCancel={() => setDlg(null)} onConfirm={dados => confirmarMover(dlg.ref, dlg.alvo, dados)} />
       )}
       {dlgLote && (
         <DialogoMover ref_="" lote={Array.from(sel).filter(r => estadoDe(r).etapa !== dlgLote).length} alvo={dlgLote} row={null} estado={{ ref: "", etapa: 0, ciclo: 1, desde: null, meta: {} }}
@@ -624,11 +740,16 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
         <DialogoPrevisao ref_={dlgPrev} row={ativos.find((r: any) => String(r.ref).trim() === dlgPrev)} estado={estadoDe(dlgPrev)} hoje={hoje}
           onCancel={() => setDlgPrev(null)} onSalvar={v => salvarPrevisao(dlgPrev, v)} />
       )}
+      {dlgRepil && repilAberta(estadoDe(dlgRepil)) && (
+        <DialogoRepil ref_={dlgRepil} row={ativos.find((r: any) => String(r.ref).trim() === dlgRepil)} repil={repilAberta(estadoDe(dlgRepil))!} hoje={hoje}
+          onCancel={() => setDlgRepil(null)} onSalvar={(patch, obs) => salvarRepil(dlgRepil, patch, obs)} />
+      )}
       {detalhe && (
         <Detalhe ref_={detalhe} row={ativos.find((r: any) => String(r.ref).trim() === detalhe)} mapa={mapa[detalhe]} cores={coresDe(detalhe)}
           estado={estadoDe(detalhe)} eventos={eventos.filter(e => String(e.produto_ref).trim() === detalhe)} perm={perm}
           onClose={() => setDetalhe(null)} onMover={alvo => abrirMover(detalhe, alvo)}
           onPrevisao={() => { setDlgPrev(detalhe); setDetalhe(null); }}
+          onRepil={() => { setDlgRepil(detalhe); setDetalhe(null); }} hoje={hoje}
           onOpenFicha={onOpenFicha ? (row) => { setDetalhe(null); onOpenFicha(row); } : undefined} />
       )}
       <ToastContainer />
@@ -637,11 +758,12 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
 }
 
 /* ── card (mesmas informações do Mapa de Coleção) ── */
-function Cartao({ row, mapa, cores, estado, hoje, perm, arrastavel, onDragStart, onDragEnd, onAvancar, onDetalhe, selecionando, marcado, onAlternar, onPrevisao }: {
-  row: any; mapa: any; cores: string[]; estado: FluxoEstado; hoje: string; perm: PermFluxo; arrastavel: boolean;
+function Cartao({ most, row, mapa, cores, estado, hoje, perm, arrastavel, onDragStart, onDragEnd, onAvancar, onDetalhe, selecionando, marcado, onAlternar, onPrevisao, onRepil, onPilotoReprovado }: {
+  most?: MostInfo; row: any; mapa: any; cores: string[]; estado: FluxoEstado; hoje: string; perm: PermFluxo; arrastavel: boolean;
   onDragStart: () => void; onDragEnd: () => void; onAvancar: (alvo: number) => void; onDetalhe: () => void;
-  selecionando: boolean; marcado: boolean; onAlternar: () => void; onPrevisao: () => void;
+  selecionando: boolean; marcado: boolean; onAlternar: () => void; onPrevisao: () => void; onRepil: () => void; onPilotoReprovado: () => void;
 }) {
+  const repil = repilAberta(estado);
   const img = mapa?.imagem_url || mapa?.imagem_frente || mapa?.imagem_modelo || "";
   const tecido = row.tecido || mapa?.tecido || "";
   const comp = row.composicao || mapa?.composicao || "";
@@ -699,7 +821,7 @@ function Cartao({ row, mapa, cores, estado, hoje, perm, arrastavel, onDragStart,
             {cores.map(c => <span key={c} className="text-[9.5px] font-semibold px-1.5 py-[1px] rounded border border-[var(--separator)] bg-[var(--bg-secondary)] text-[var(--label-secondary)] whitespace-nowrap">{c}</span>)}
           </div>
         )}
-        {CAMPO_PREVISAO[estado.etapa] && estado.etapa !== 19 && (() => {
+        {CAMPO_PREVISAO[estado.etapa] && estado.etapa !== 19 && !repil && (() => {
           const c = CAMPO_PREVISAO[estado.etapa];
           const v = estado.meta[c.meta] as string | undefined;
           const atr = !!v && v < hoje;
@@ -710,6 +832,27 @@ function Cartao({ row, mapa, cores, estado, hoje, perm, arrastavel, onDragStart,
               className={`self-start mt-1 text-[10.5px] font-semibold px-1.5 py-[2px] rounded-md tabnum inline-flex items-center gap-1 disabled:cursor-default ${atr ? TOM.bad : v ? "bg-[var(--bg-secondary)] text-[var(--label-secondary)]" : "border border-dashed border-[var(--separator-opaque)] text-[var(--system-blue)]"}`}>
               {v ? `${estado.etapa === 2 ? "Piloto" : "Mostr."} prev. ${fmtBR(v)}${atr ? " · atrasado" : ""}` : "+ Informar previsão"}
               {v && podeEditar && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>}
+            </button>
+          );
+        })()}
+        {most && most.total > 0 && estado.etapa >= 5 && estado.etapa <= 9 && (
+          most.tipo
+            ? <span className="self-start mt-1 text-[10px] font-bold px-1.5 py-[2px] rounded-md" style={{ background: MOST_TOM[most.tipo].bg, color: MOST_TOM[most.tipo].color }}
+                title={most.tipo === "PARCIAL" ? `Pedir: ${most.pedir.join(", ")}` : undefined}>{MOST_RESUMO[most.tipo]}{most.sem ? ` · ${most.sem} sem definir` : ""}</span>
+            : <span className="self-start mt-1 text-[10px] font-semibold px-1.5 py-[2px] rounded-md border border-dashed border-[#E0A800] text-[#8A5A00]">Mostruário: pedir ou usar antigo?</span>
+        )}
+        {repil && (() => {
+          // Repilotando: previsão (vermelho se vencida) ou "recebida, aguardando prova".
+          const atr = repilAtrasada(repil, hoje);
+          const etEdita = repil.tipo === "PILOTO" ? 2 : 11;
+          const podeEditar = podeMoverPara(etEdita, perm);
+          const nome = repil.tipo === "PILOTO" ? "Repil. piloto" : "Repil.";
+          return (
+            <button type="button" disabled={!podeEditar} onClick={onRepil}
+              title={podeEditar ? "Prova, previsão e chegada da repilotagem" : `Só ${AREA_NOME[etapaInfo(etEdita).a]} altera`}
+              className={`self-start mt-1 text-[10.5px] font-semibold px-1.5 py-[2px] rounded-md tabnum inline-flex items-center gap-1 disabled:cursor-default ${repil.recebida ? "bg-[rgba(0,122,255,0.10)] text-[var(--system-blue)]" : atr ? TOM.bad : TOM.warn}`}>
+              {repil.recebida ? `${nome} recebida ${fmtBR(repil.recebida).slice(0, 5)} · aguardando prova` : `${nome} prev. ${fmtBR(repil.prev)}${atr ? " · atrasada" : ""}`}
+              {podeEditar && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>}
             </button>
           );
         })()}
@@ -728,7 +871,11 @@ function Cartao({ row, mapa, cores, estado, hoje, perm, arrastavel, onDragStart,
               ? <span className="text-[10.5px] text-[var(--label-tertiary)] leading-tight">{AREA_NOME[etapaInfo(prox).a]} move para “{etapaInfo(prox).t}”</span>
               : etapaInfo(prox).auto && <span className="text-[10.5px] text-[var(--label-tertiary)] leading-tight">Também avança sozinho</span>}
           </div>
-        ) : <span className="text-[10.5px] font-semibold px-1.5 py-[2px] rounded-md self-start bg-[rgba(52,199,89,0.14)] text-[#248a3d] mt-1">Concluído</span>}
+        ) : null}
+        {!selecionando && (estado.etapa === 3 || estado.etapa === 4) && podeMoverPara(2, perm) ? (
+          <button type="button" onClick={onPilotoReprovado} className="self-start text-[11px] font-semibold text-[#b26a00] mt-0.5">↺ Piloto reprovado — repilotar</button>
+        ) : null}
+        {selecionando || prox ? null : <span className="text-[10.5px] font-semibold px-1.5 py-[2px] rounded-md self-start bg-[rgba(52,199,89,0.14)] text-[#248a3d] mt-1">Concluído</span>}
       </div>
     </article>
   );
@@ -758,10 +905,16 @@ function Folha({ titulo, sub, children, onClose }: { titulo: string; sub?: strin
 const Rotulo = ({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) =>
   <label htmlFor={htmlFor} className="text-[11px] uppercase tracking-[0.05em] text-[var(--label-secondary)] font-semibold">{children}</label>;
 
-function DialogoMover({ ref_, alvo, row, estado, cores, hoje, onCancel, onConfirm, lote }: {
-  ref_: string; alvo: number; row: any; estado: FluxoEstado; cores: string[]; hoje: string; lote?: number;
-  onCancel: () => void; onConfirm: (d: { data: string; meta: Partial<FluxoMeta>; todasCores?: boolean }) => Promise<void>;
+function DialogoMover({ ref_, alvo, row, estado, cores, hoje, onCancel, onConfirm, lote, provaSugerida, repilPiloto = false }: {
+  ref_: string; alvo: number; row: any; estado: FluxoEstado; cores: string[]; hoje: string; lote?: number; provaSugerida?: string; repilPiloto?: boolean;
+  onCancel: () => void; onConfirm: (d: { data: string; meta: Partial<FluxoMeta>; todasCores?: boolean; repil?: DadosRepil }) => Promise<void>;
 }) {
+  // Repilotagem (produção = 11, piloto = "Piloto reprovado"): data da prova
+  // reprovada e previsão = prova + 30 dias, que acompanha a prova até alguém
+  // mexer nela.
+  const comRepil = alvo === 11 || repilPiloto;
+  const [repilProva, setRepilProva] = useState(provaSugerida || "");
+  const [repilPrev, setRepilPrev] = useState("");
   const [todasCores, setTodasCores] = useState(true);
   const et = etapaInfo(alvo);
   const [data, setData] = useState(hoje);
@@ -775,16 +928,19 @@ function DialogoMover({ ref_, alvo, row, estado, cores, hoje, onCancel, onConfir
   const confirmar = async () => {
     setSalvando(true);
     const meta: Partial<FluxoMeta> = {};
-    if (et.ask === "prevPiloto") meta.prevPiloto = prev || undefined;
+    if (et.ask === "prevPiloto" && !repilPiloto) meta.prevPiloto = prev || undefined;
     if (et.ask === "prevMost") meta.prevMost = prev || undefined;
     if (et.ask === "cores") meta.coresEntregues = marcadas;
     if (et.ask === "preprod") meta.preEntrega = preEntrega;
-    await onConfirm({ data, meta, todasCores });
+    const repil: DadosRepil | undefined = comRepil
+      ? { tipo: repilPiloto ? "PILOTO" : undefined, prova: repilProva || (lote !== undefined ? undefined : data), prev: repilPrev || undefined }
+      : undefined;
+    await onConfirm({ data, meta, todasCores, repil });
     setSalvando(false);
   };
 
   return (
-    <Folha titulo={`${String(alvo).padStart(2, "0")} · ${et.t}`} onClose={onCancel}
+    <Folha titulo={repilPiloto ? "Piloto reprovado — repilotar" : `${String(alvo).padStart(2, "0")} · ${et.t}`} onClose={onCancel}
       sub={lote !== undefined
         ? (lote ? `${lote} ${lote === 1 ? "ref selecionada" : "refs selecionadas"} · mesma data e mesmas respostas para todas` : "As refs selecionadas já estão nesta etapa.")
         : `${ref_} · ${row?.desc || row?.descricao || ""}`}>
@@ -793,7 +949,29 @@ function DialogoMover({ ref_, alvo, row, estado, cores, hoje, onCancel, onConfir
         <input id="fx-data" type="date" value={data} max={hoje} onChange={e => setData(e.target.value)} className="apple-input" />
         <p className="text-[12px] text-[var(--label-secondary)]">Vem com a data de hoje. Corrija se aconteceu antes.</p>
       </div>
-      {(et.ask === "prevPiloto" || et.ask === "prevMost") && (
+      {comRepil && (() => {
+        const provaEf = repilProva || (lote !== undefined ? "" : data);
+        const prevEf = repilPrev || (provaEf ? prevPadraoRepil(provaEf) : "");
+        return (
+          <div className="flex flex-col gap-3 rounded-xl px-3 py-3 bg-[rgba(255,159,10,0.10)]">
+            <div className="flex flex-col gap-1.5">
+              <Rotulo htmlFor="fx-rp-prova">Data da prova reprovada</Rotulo>
+              <input id="fx-rp-prova" type="date" value={provaEf} max={hoje} onChange={e => setRepilProva(e.target.value)} className="apple-input" />
+              {lote !== undefined && !repilProva && <p className="text-[12px] text-[var(--label-secondary)]">Em branco: usa a prova reprovada da ficha de cada ref (ou a data da mudança).</p>}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Rotulo htmlFor="fx-rp-prev">Previsão de entrega da repilotagem</Rotulo>
+              <input id="fx-rp-prev" type="date" value={prevEf} onChange={e => setRepilPrev(e.target.value)} className="apple-input" />
+              <p className="text-[12px] text-[var(--label-secondary)]">
+                Padrão: {PRAZO_REPIL_DIAS} dias depois da prova{provaEf ? ` (${fmtBR(prevPadraoRepil(provaEf))})` : ""}. Altere se o fornecedor passar outra data.
+                {repilPrev && <button type="button" onClick={() => setRepilPrev("")} className="ml-1.5 font-semibold text-[var(--system-blue)]">Voltar ao padrão</button>}
+              </p>
+            </div>
+            {repilPiloto && <p className="text-[12px] text-[var(--label-secondary)]">O card volta para “02 · AGUARDANDO PILOTO”. Quando a nova piloto chegar, avance para “03 · PILOTO RECEBIDA” — essa é a data de recebimento da repilotagem.</p>}
+          </div>
+        );
+      })()}
+      {(et.ask === "prevPiloto" || et.ask === "prevMost") && !repilPiloto && (
         <div className="flex flex-col gap-1.5">
           <Rotulo htmlFor="fx-prev">{et.ask === "prevPiloto" ? "Previsão de entrega do piloto" : "Previsão de entrega do mostruário"}</Rotulo>
           <input id="fx-prev" type="date" value={prev} onChange={e => setPrev(e.target.value)} className="apple-input" />
@@ -866,10 +1044,12 @@ function DialogoPrevisao({ ref_, row, estado, hoje, onCancel, onSalvar }: {
   );
 }
 
-function Detalhe({ ref_, row, mapa, cores, estado, eventos, perm, onClose, onMover, onOpenFicha, onPrevisao }: {
+function Detalhe({ ref_, row, mapa, cores, estado, eventos, perm, onClose, onMover, onOpenFicha, onPrevisao, onRepil, hoje }: {
   ref_: string; row: any; mapa: any; cores: string[]; estado: FluxoEstado; eventos: FluxoEvento[]; perm: PermFluxo;
-  onClose: () => void; onMover: (alvo: number) => void; onOpenFicha?: (row: any) => void; onPrevisao: () => void;
+  onClose: () => void; onMover: (alvo: number) => void; onOpenFicha?: (row: any) => void; onPrevisao: () => void; onRepil: () => void; hoje: string;
 }) {
+  const repil = repilAberta(estado);
+  const historicoRepil = repilotagensDe(estado);
   const campoPrev = CAMPO_PREVISAO[estado.etapa];
   const valorPrev = campoPrev ? (estado.meta[campoPrev.meta] as string | undefined) : undefined;
   const img = mapa?.imagem_url || mapa?.imagem_frente || mapa?.imagem_modelo || "";
@@ -887,10 +1067,25 @@ function Detalhe({ ref_, row, mapa, cores, estado, eventos, perm, onClose, onMov
         {[row?.tecido, row?.composicao, row?.forn_tecido].filter(Boolean).join(" · ")}
         {cores.length > 0 && <div>Cores: {cores.join(", ")}</div>}
         {estado.meta.coresEntregues && <div>Mostruário entregue: {estado.meta.coresEntregues.join(", ") || "nenhuma cor"}</div>}
-        {campoPrev && (
+        {campoPrev && !repil && (
           <div className="flex items-center gap-2 mt-1">
             <span>{campoPrev.rotulo}: <b className="text-[var(--label-primary)]">{valorPrev ? fmtBR(valorPrev) : "não informada"}</b></span>
             {podeMoverPara(estado.etapa, perm) && <button type="button" onClick={onPrevisao} className="text-[12px] font-semibold text-[var(--system-blue)]">{valorPrev ? "Alterar" : "Informar"}</button>}
+          </div>
+        )}
+        {historicoRepil.length > 0 && (
+          <div className="mt-1.5 flex flex-col gap-0.5">
+            {historicoRepil.map(r => {
+              const aberta = !!repil && r.tipo === repil.tipo && r.n === repil.n;
+              return (
+                <div key={`${r.tipo}${r.n}`} className="flex flex-wrap items-center gap-x-2">
+                  <span>{aberta ? "🟠 " : ""}{r.n}ª repilotagem de {REPIL_TIPO_NOME[r.tipo].toLowerCase()}: prova reprovada <b className="text-[var(--label-primary)]">{fmtBR(r.prova)}</b> · prev. <b className={repilAtrasada(r, hoje) ? "text-[#d70015]" : "text-[var(--label-primary)]"}>{fmtBR(r.prev)}</b>
+                    {r.recebida ? <> · recebida <b className="text-[var(--label-primary)]">{fmtBR(r.recebida)}</b></> : " · não chegou"}
+                    {r.novaProva && <> · nova prova <b className="text-[var(--label-primary)]">{fmtBR(r.novaProva)}</b></>}</span>
+                  {aberta && podeMoverPara(r.tipo === "PILOTO" ? 2 : 11, perm) && <button type="button" onClick={onRepil} className="text-[12px] font-semibold text-[var(--system-blue)]">Alterar</button>}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -924,5 +1119,286 @@ function Detalhe({ ref_, row, mapa, cores, estado, eventos, perm, onClose, onMov
         <button type="button" onClick={onClose} className="apple-btn-primary text-[13px]">Fechar</button>
       </div>
     </Folha>
+  );
+}
+
+/* ── repilotagem em aberto: prova, previsão e chegada ── */
+function DialogoRepil({ ref_, row, repil, hoje, onCancel, onSalvar }: {
+  ref_: string; row: any; repil: Repil; hoje: string; onCancel: () => void; onSalvar: (patch: Partial<Repil>, obs: string) => Promise<void>;
+}) {
+  const [prova, setProva] = useState(repil.prova);
+  const [prev, setPrev] = useState(repil.prev || prevPadraoRepil(repil.prova));
+  const [chegou, setChegou] = useState(!!repil.recebida);
+  const [recebida, setRecebida] = useState(repil.recebida || hoje);
+  const [salvando, setSalvando] = useState(false);
+  const piloto = repil.tipo === "PILOTO";
+  const padrao = prova ? prevPadraoRepil(prova) : "";
+  const salvar = async () => {
+    setSalvando(true);
+    const patch: Partial<Repil> = { prova, prev };
+    const partes: string[] = [];
+    if (prova !== repil.prova) partes.push(`prova reprovada ${fmtBR(prova)}`);
+    if (prev !== repil.prev) partes.push(`previsão ${fmtBR(prev)}`);
+    if (!piloto) {
+      const rec = chegou ? recebida : undefined;
+      patch.recebida = rec;
+      if (rec !== repil.recebida) partes.push(rec ? `recebida em ${fmtBR(rec)}` : "chegada desmarcada");
+    }
+    await onSalvar(patch, `Repilotagem de ${REPIL_TIPO_NOME[repil.tipo].toLowerCase()}: ${partes.join(" · ") || "sem mudança"}`);
+    setSalvando(false);
+  };
+  return (
+    <Folha titulo={`${repil.n}ª repilotagem de ${REPIL_TIPO_NOME[repil.tipo].toLowerCase()}`} sub={`${ref_} · ${row?.desc || row?.descricao || ""}`} onClose={onCancel}>
+      <div className="flex flex-col gap-1.5">
+        <Rotulo htmlFor="fx-r-prova">Data da prova reprovada</Rotulo>
+        <input id="fx-r-prova" type="date" value={prova} max={hoje} onChange={e => { const v = e.target.value; if (prev === padrao && v) setPrev(prevPadraoRepil(v)); setProva(v); }} className="apple-input" />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Rotulo htmlFor="fx-r-prev">Previsão de entrega</Rotulo>
+        <input id="fx-r-prev" type="date" value={prev} onChange={e => setPrev(e.target.value)} className="apple-input" />
+        <p className="text-[12px] text-[var(--label-secondary)]">
+          Padrão: {PRAZO_REPIL_DIAS} dias depois da prova{padrao ? ` (${fmtBR(padrao)})` : ""}.
+          {padrao && prev !== padrao && <button type="button" onClick={() => setPrev(padrao)} className="ml-1.5 font-semibold text-[var(--system-blue)]">Voltar ao padrão</button>}
+        </p>
+      </div>
+      {piloto ? (
+        <p className="text-[12px] text-[var(--label-secondary)]">A chegada da piloto é marcada movendo o card para “03 · PILOTO RECEBIDA”; a nova prova, para “04 · PILOTO EM PROVA”.</p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <label className="flex items-center gap-2 text-[13px] px-3 py-2 rounded-lg bg-[var(--bg-secondary)]">
+            <input type="checkbox" checked={chegou} onChange={e => setChegou(e.target.checked)} />
+            Repilotagem recebida
+          </label>
+          {chegou && <input type="date" aria-label="Data de recebimento" value={recebida} max={hoje} onChange={e => setRecebida(e.target.value)} className="apple-input" />}
+          <p className="text-[12px] text-[var(--label-secondary)]">O card continua em “Produção repilotando” até a nova prova ganhar data na ficha.</p>
+        </div>
+      )}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="apple-btn-secondary text-[13px]">Cancelar</button>
+        <button type="button" disabled={salvando || !prova || !prev || (chegou && !recebida)} onClick={salvar} className="apple-btn-primary text-[13px] disabled:opacity-40">{salvando ? "Salvando…" : "Salvar"}</button>
+      </div>
+    </Folha>
+  );
+}
+
+/* ── Repilotagens: o que está repilotando, o que já chegou e o histórico ── */
+type FiltroRepil = "aberto" | "recebidas" | "todas";
+function PainelRepil({ refs, estadoDe, statusPorRef, hoje, onDetalhe }: {
+  refs: any[]; estadoDe: (ref: string) => FluxoEstado; statusPorRef: Record<string, string>; hoje: string; onDetalhe: (ref: string) => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [filtro, setFiltro] = useState<FiltroRepil>("aberto");
+  const [tipo, setTipo] = useState<RepilTipo | "">("");
+  const cor = "#c2410c";
+
+  type Linha = { row: any; ref: string; r: Repil; aberta: boolean; situacao: string; dias: number; atrasada: boolean };
+  const linhas: Linha[] = [];
+  refs.forEach((row: any) => {
+    const ref = String(row.ref).trim();
+    const e = estadoDe(ref);
+    const ab = repilAberta(e);
+    repilotagensDe(e).forEach(r => {
+      const aberta = !!ab && ab.tipo === r.tipo && ab.n === r.n;
+      const atrasada = aberta && repilAtrasada(r, hoje);
+      const situacao = r.novaProva ? `Nova prova em ${fmtBR(r.novaProva)}`
+        : !aberta ? "Encerrada (card saiu da etapa)"
+        : r.recebida ? "Recebida — aguardando prova"
+        : atrasada ? "Repilotando — atrasada" : "Repilotando";
+      const fimDias = r.recebida || r.novaProva || hoje;
+      linhas.push({ row, ref, r, aberta, situacao, dias: diasEntre(r.prova, fimDias), atrasada });
+    });
+  });
+  const visiveis = linhas
+    .filter(l => !tipo || l.r.tipo === tipo)
+    .filter(l => filtro === "todas" ? true : filtro === "recebidas" ? l.aberta && !!l.r.recebida : l.aberta)
+    .sort((a, b) => Number(b.atrasada) - Number(a.atrasada) || (a.r.prev || "").localeCompare(b.r.prev || "") || a.ref.localeCompare(b.ref));
+  const abertas = linhas.filter(l => l.aberta);
+  const nRepil = abertas.filter(l => !l.r.recebida).length;
+  const nRec = abertas.filter(l => !!l.r.recebida).length;
+  const nAtr = abertas.filter(l => l.atrasada).length;
+
+  // Status do SKU x etapa do quadro fora de sincronia.
+  const statusSemEtapa = refs.filter((x: any) => { const ref = String(x.ref).trim(); return statusPorRef[ref] === STATUS_ESTILO.REPILOTANDO_PRODUCAO && estadoDe(ref).etapa !== 11; }).map((x: any) => String(x.ref).trim());
+  const etapaSemStatus = refs.filter((x: any) => { const ref = String(x.ref).trim(); return estadoDe(ref).etapa === 11 && statusPorRef[ref] !== STATUS_ESTILO.REPILOTANDO_PRODUCAO; }).map((x: any) => String(x.ref).trim());
+
+  // Colunas da lista (menu "Colunas", lembra a escolha). Ref sempre aparece.
+  const COLS_R: { key: string; label: string; dir?: boolean; td: (l: Linha) => React.ReactNode; xls: (l: Linha) => string | number }[] = [
+    { key: "ref",       label: "Ref",           td: l => <span className="font-bold">{l.ref}</span>, xls: l => l.ref },
+    { key: "desc",      label: "Descrição",     td: l => <span className="block max-w-[220px] truncate">{l.row.desc || l.row.descricao || "—"}</span>, xls: l => l.row.desc || l.row.descricao || "" },
+    { key: "forn",      label: "Fornecedor",    td: l => l.row.fornecedor || "—", xls: l => l.row.fornecedor || "" },
+    { key: "grupo",     label: "Grupo",         td: l => l.row.grupo || "—", xls: l => l.row.grupo || "" },
+    { key: "tipo",      label: "Tipo",          td: l => REPIL_TIPO_NOME[l.r.tipo], xls: l => REPIL_TIPO_NOME[l.r.tipo] },
+    { key: "n",         label: "Nº",  dir: true, td: l => `${l.r.n}ª`, xls: l => l.r.n },
+    { key: "prova",     label: "Prova reprov.", td: l => fmtBR(l.r.prova), xls: l => fmtBR(l.r.prova) },
+    { key: "prev",      label: "Previsão",      td: l => <span className="font-semibold" style={{ color: l.atrasada ? "#d70015" : undefined }}>{l.r.prev ? fmtBR(l.r.prev) : "—"}</span>, xls: l => l.r.prev ? fmtBR(l.r.prev) : "" },
+    { key: "dias",      label: "Dias", dir: true, td: l => l.dias, xls: l => l.dias },
+    { key: "recebida",  label: "Recebida",      td: l => l.r.recebida ? fmtBR(l.r.recebida) : "—", xls: l => l.r.recebida ? fmtBR(l.r.recebida) : "" },
+    { key: "novaProva", label: "Nova prova",    td: l => l.r.novaProva ? fmtBR(l.r.novaProva) : "—", xls: l => l.r.novaProva ? fmtBR(l.r.novaProva) : "" },
+    { key: "situacao",  label: "Situação",      td: l => <span className="font-semibold whitespace-nowrap" style={{ color: l.atrasada ? "#d70015" : l.r.recebida && l.aberta ? "var(--system-blue)" : l.aberta ? cor : "var(--label-secondary)" }}>{l.situacao}</span>, xls: l => l.situacao },
+  ];
+  const colunas = useColunas("plm_cols_repilotagens", COLS_R.map(c => ({ key: c.key, label: c.label })), ["ref"], ["grupo"]);
+  const colsVis = COLS_R.filter(c => colunas.visivel(c.key));
+  const exportar = () => {
+    exportToExcel(`repilotagens_${hoje}`, colsVis.map(c => c.label), visiveis.map(l => colsVis.map(c => c.xls(l))));
+  };
+
+  const pilula = (ativo: boolean) => `px-2.5 py-1 rounded-full text-[11.5px] font-medium border transition-all ${ativo ? "text-white" : "bg-transparent text-[var(--label-secondary)] border-[var(--separator-opaque)]"}`;
+  return (
+    <div className="apple-card p-3 mb-4" style={{ borderTop: `3px solid ${cor}` }}>
+      <button type="button" onClick={() => setAberto(v => !v)} className="w-full flex items-center justify-between gap-2 text-left">
+        <span className="text-[11px] font-bold uppercase tracking-[0.06em]" style={{ color: cor }}>Repilotagens</span>
+        <span className="text-[12px] text-[var(--label-secondary)] tabnum">
+          <b style={{ color: cor }}>{nRepil}</b> repilotando · <b style={{ color: "var(--system-blue)" }}>{nRec}</b> recebidas aguardando prova
+          {nAtr > 0 && <> · <b style={{ color: "#d70015" }}>{nAtr}</b> atrasadas</>}
+          {(statusSemEtapa.length + etapaSemStatus.length) > 0 && <> · <b style={{ color: "#b26a00" }}>{statusSemEtapa.length + etapaSemStatus.length}</b> fora de sincronia</>}
+          <span className="ml-2 text-[var(--system-blue)] font-medium">{aberto ? "Ocultar" : "Ver lista"}</span>
+        </span>
+      </button>
+      {aberto && (
+        <div className="mt-2.5 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {([["aberto", "Em aberto"], ["recebidas", "Recebidas, aguardando prova"], ["todas", "Todas (histórico)"]] as [FiltroRepil, string][]).map(([k, l]) => (
+              <button key={k} type="button" onClick={() => setFiltro(k)} className={pilula(filtro === k)} style={filtro === k ? { background: cor, borderColor: cor } : undefined}>{l}</button>
+            ))}
+            <span className="w-2" />
+            {([["", "Piloto e produção"], ["PILOTO", "Piloto"], ["PRODUCAO", "Produção"]] as [RepilTipo | "", string][]).map(([k, l]) => (
+              <button key={k || "t"} type="button" onClick={() => setTipo(k)} className={pilula(tipo === k)} style={tipo === k ? { background: "var(--label-primary)", borderColor: "var(--label-primary)" } : undefined}>{l}</button>
+            ))}
+            <span className="ml-auto" />
+            {colunas.menu}
+            <button type="button" onClick={exportar} disabled={!visiveis.length} className="apple-btn-secondary text-[12px] py-1 px-3 disabled:opacity-40">Exportar Excel</button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]" style={{ minWidth: colsVis.length * 85 }}>
+              <thead>
+                <tr className="text-[11px] text-[var(--label-tertiary)] uppercase tracking-[0.04em]">
+                  {colsVis.map(c => <th key={c.key} className={`font-semibold py-1.5 px-2 ${c.dir ? "text-right" : "text-left"}`}>{c.label}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {visiveis.map(l => (
+                  <tr key={`${l.ref}-${l.r.tipo}-${l.r.n}`} onClick={() => onDetalhe(l.ref)} className="border-t border-[var(--separator)] cursor-pointer hover:bg-[var(--bg-secondary)]">
+                    {colsVis.map(c => <td key={c.key} className={`py-1.5 px-2 tabnum ${c.dir ? "text-right" : ""}`}>{c.td(l)}</td>)}
+                  </tr>
+                ))}
+                {!visiveis.length && <tr><td colSpan={colsVis.length} className="py-6 text-center text-[var(--label-tertiary)]">Nenhuma repilotagem neste filtro.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {(statusSemEtapa.length > 0 || etapaSemStatus.length > 0) && (
+            <div className="rounded-lg px-3 py-2 text-[12px] bg-[rgba(255,159,10,0.10)] flex flex-col gap-1">
+              <b className="text-[#8A5A00]">Fora de sincronia (status do Desenvolvimento x quadro)</b>
+              {statusSemEtapa.length > 0 && <span>Status “REPILOTANDO PRODUÇÃO”, mas o card não está em 11: {statusSemEtapa.map(r => <button key={r} type="button" onClick={() => onDetalhe(r)} className="font-semibold text-[var(--system-blue)] mr-1.5 tabnum">{r}</button>)}</span>}
+              {etapaSemStatus.length > 0 && <span>Card em 11 (repilotando), mas o status é outro: {etapaSemStatus.map(r => <button key={r} type="button" onClick={() => onDetalhe(r)} className="font-semibold text-[var(--system-blue)] mr-1.5 tabnum">{r}</button>)}</span>}
+            </div>
+          )}
+          <p className="text-[11px] text-[var(--label-tertiary)]">Previsão padrão: {PRAZO_REPIL_DIAS} dias depois da prova reprovada (dá pra alterar no card). Dias = da prova reprovada até a chegada (ou até hoje). Segue os filtros e a coleção escolhidos; clique numa linha para ver o card.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Mostruário por fornecedor / grupo ──
+   Igual ao "Piloto por…", mas olhando o pedir x usar antigo de cada cor:
+   ref com todas as cores "usar antigo" não espera entrega (Usa antigo).
+   Entregue = card em 09 (mostruário entregue) ou depois; Aguardando = 08
+   (pedido emitido), atrasado = previsão do mostruário vencida; Sem pedido =
+   ainda antes da 08. Parcial = só algumas cores pedem mostruário. */
+type LinhaMost = { g: string; total: number; entregue: number; aguardando: number; atrasado: number; semPedido: number; antigo: number; parcial: number; semDef: number };
+function PainelMostruario({ titulo, rotulo, campo, vazio, refs, estadoDe, mostInfoDe, hoje, filtrado, onFiltrar }: {
+  titulo: string; rotulo: string; campo: string; vazio: string; refs: any[]; estadoDe: (ref: string) => FluxoEstado;
+  mostInfoDe: (row: any) => MostInfo; hoje: string; filtrado: string[]; onFiltrar: (v: string[]) => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const cor = FASES[1].cor;
+  const COLS_M = [
+    { key: "total", label: "Refs" }, { key: "entregue", label: "Entregue" }, { key: "aguardando", label: "Aguardando" },
+    { key: "atrasado", label: "Atrasado" }, { key: "semPedido", label: "Sem pedido" }, { key: "antigo", label: "Usa antigo" },
+    { key: "parcial", label: "Parcial" }, { key: "semDef", label: "Sem definir" }, { key: "pct", label: "% entregue" },
+  ] as const;
+  const colunas = useColunas("plm_cols_mostruario_fluxo", COLS_M.map(c => ({ key: c.key, label: c.label })));
+  const CORES: Record<string, string> = { entregue: "#15803d", aguardando: cor, atrasado: "#d70015", antigo: MOST_TOM.ANTIGO.bg, parcial: MOST_TOM.PARCIAL.bg, semDef: "#8A5A00" };
+
+  const m: Record<string, LinhaMost> = {};
+  refs.forEach((x: any) => {
+    const g = String(x[campo] || "").trim() || vazio;
+    const e = estadoDe(String(x.ref).trim());
+    const mi = mostInfoDe(x);
+    const l = (m[g] ||= { g, total: 0, entregue: 0, aguardando: 0, atrasado: 0, semPedido: 0, antigo: 0, parcial: 0, semDef: 0 });
+    l.total++;
+    if (!mi.tipo || mi.sem) l.semDef++;
+    if (mi.tipo === "PARCIAL") l.parcial++;
+    if (mi.tipo === "ANTIGO" && !mi.sem) { l.antigo++; return; }
+    if (e.etapa >= 9) l.entregue++;
+    else if (e.etapa === 8) { l.aguardando++; if (e.meta.prevMost && e.meta.prevMost < hoje) l.atrasado++; }
+    else l.semPedido++;
+  });
+  const linhas = Object.values(m).sort((a, b) => (b.aguardando + b.semPedido) - (a.aguardando + a.semPedido) || a.g.localeCompare(b.g, "pt-BR"));
+  if (!linhas.length) return null;
+  const tot = linhas.reduce((s, l) => ({ ...s, total: s.total + l.total, entregue: s.entregue + l.entregue, aguardando: s.aguardando + l.aguardando, atrasado: s.atrasado + l.atrasado, semPedido: s.semPedido + l.semPedido, antigo: s.antigo + l.antigo, parcial: s.parcial + l.parcial, semDef: s.semDef + l.semDef }),
+    { g: "Total", total: 0, entregue: 0, aguardando: 0, atrasado: 0, semPedido: 0, antigo: 0, parcial: 0, semDef: 0 } as LinhaMost);
+  // % entregue sobre o que precisa de mostruário (tira os que usam o antigo).
+  const pct = (l: LinhaMost) => { const base = l.total - l.antigo; return base ? Math.round((l.entregue / base) * 100) : 100; };
+  const num = (n: number, c?: string) => <span className="tabnum" style={{ color: n ? c : "var(--label-quaternary)" }}>{n}</span>;
+  const barra = (v: number) => (
+    <div className="flex items-center gap-2">
+      <div className="h-[5px] flex-1 rounded-full bg-[var(--bg-secondary)] overflow-hidden"><div className="h-full rounded-full" style={{ width: `${v}%`, background: "#15803d" }} /></div>
+      <span className="tabnum text-[11px] text-[var(--label-tertiary)] w-8 text-right">{v}%</span>
+    </div>
+  );
+  const cel = (l: LinhaMost, k: string) => k === "pct" ? barra(pct(l)) : k === "total" ? <span className="tabnum">{l.total}</span> : num((l as any)[k], CORES[k] || "var(--label-secondary)");
+  const vis = COLS_M.filter(c => colunas.visivel(c.key));
+
+  return (
+    <div className="apple-card p-3 mb-4" style={{ borderTop: `3px solid ${cor}` }}>
+      <button type="button" onClick={() => setAberto(v => !v)} className="w-full flex items-center justify-between gap-2 text-left">
+        <span className="text-[11px] font-bold uppercase tracking-[0.06em]" style={{ color: cor }}>{titulo}</span>
+        <span className="text-[12px] text-[var(--label-secondary)] tabnum">
+          <b style={{ color: "#15803d" }}>{tot.entregue}</b> entregues · <b style={{ color: cor }}>{tot.aguardando}</b> aguardando
+          {tot.atrasado > 0 && <> · <b style={{ color: "#d70015" }}>{tot.atrasado}</b> atrasados</>} · {tot.semPedido} sem pedido
+          {tot.antigo > 0 && <> · <b style={{ color: MOST_TOM.ANTIGO.bg }}>{tot.antigo}</b> usam antigo</>}
+          {tot.semDef > 0 && <> · <b style={{ color: "#8A5A00" }}>{tot.semDef}</b> sem definir</>}
+          <span className="ml-2 text-[var(--system-blue)] font-medium">{aberto ? "Ocultar" : `Ver por ${rotulo.toLowerCase()}`}</span>
+        </span>
+      </button>
+      {aberto && (
+        <div className="mt-2">
+          <div className="flex justify-end mb-1.5">{colunas.menu}</div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-[11px] text-[var(--label-tertiary)] uppercase tracking-[0.04em]">
+                  <th className="text-left font-semibold py-1.5 pr-2">{rotulo}</th>
+                  {vis.map(c => <th key={c.key} className={`font-semibold px-2 ${c.key === "pct" ? "text-left pl-2 min-w-[120px]" : "text-right"}`}>{c.label}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {linhas.map(l => {
+                  const ativo = filtrado.length === 1 && filtrado[0] === l.g;
+                  const filtravel = l.g !== vazio;
+                  return (
+                    <tr key={l.g} onClick={() => filtravel && onFiltrar(ativo ? [] : [l.g])}
+                      title={filtravel ? (ativo ? `Tirar o filtro de ${rotulo.toLowerCase()}` : `Mostrar só este ${rotulo.toLowerCase()} no quadro`) : undefined}
+                      className={`border-t border-[var(--separator)] ${filtravel ? "cursor-pointer hover:bg-[var(--bg-secondary)]" : ""}`}
+                      style={ativo ? { background: cor + "14" } : undefined}>
+                      <td className="py-1.5 pr-2 font-medium text-[var(--label-primary)]">{l.g}</td>
+                      {vis.map(c => <td key={c.key} className={`px-2 ${c.key === "pct" ? "pl-2" : "text-right font-semibold"}`}>{cel(l, c.key)}</td>)}
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-[var(--separator-opaque)] font-bold">
+                  <td className="py-1.5 pr-2 text-[var(--label-primary)]">Total</td>
+                  {vis.map(c => <td key={c.key} className={`px-2 ${c.key === "pct" ? "pl-2" : "text-right"}`}>{cel(tot, c.key)}</td>)}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p className="text-[11px] text-[var(--label-tertiary)] mt-2">Entregue = mostruário entregue (etapa 09) ou depois. Aguardando = pedido emitido (08); atrasado = previsão do mostruário vencida. Sem pedido = ainda antes da 08. Usa antigo = todas as cores marcadas “usar mostruário antigo” (não entram no % entregue). Parcial = só algumas cores pedem. Sem definir = cor sem marcar pedir/antigo. Clique numa linha para filtrar o quadro.</p>
+        </div>
+      )}
+    </div>
   );
 }
