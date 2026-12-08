@@ -41,9 +41,9 @@ export function LinePill({ status, herdado = false }: { status: string; herdado?
   );
 }
 
-type Base = { produtoId: number; cor: string; line: LineNum; reg?: LineReg; canEdit: boolean };
+type Base = { produtoId: number; cor: string; line: LineNum; reg?: LineReg; canEdit: boolean; temporada?: string };
 
-export function LineStatusCell({ produtoId, cor, line, reg, canEdit, statusProduto = "", herdado, extra, onStatusProduto, onErro }: Base & {
+export function LineStatusCell({ produtoId, cor, line, reg, canEdit, temporada = "", statusProduto = "", herdado, extra, onStatusProduto, onErro }: Base & {
   statusProduto?: string; herdado?: string; extra?: React.ReactNode;
   onStatusProduto?: (novo: string) => void; onErro?: (msg: string) => void;
 }) {
@@ -56,23 +56,23 @@ export function LineStatusCell({ produtoId, cor, line, reg, canEdit, statusProdu
   if (!canEdit) return <div className="px-1 py-0.5">{pill}</div>;
   return (
     <InlineCell value={v} type="select" options={[...LINE_OPCOES]} displayEl={pill} onChange={async nv => {
-      const r = await mudarStatusLine({ produtoId, cor, line, novo: String(nv || ""), statusProduto });
+      const r = await mudarStatusLine({ produtoId, cor, line, novo: String(nv || ""), statusProduto, temporada });
       if (r.erro) onErro?.(r.erro);
       if (r.novoStatusProduto !== undefined) onStatusProduto?.(r.novoStatusProduto);
     }} />
   );
 }
 
-export function LineDataCell({ produtoId, cor, line, reg, canEdit, onErro }: Base & { onErro?: (msg: string) => void }) {
+export function LineDataCell({ produtoId, cor, line, reg, canEdit, temporada = "", onErro }: Base & { onErro?: (msg: string) => void }) {
   const v = reg?.data || "";
   if (!canEdit) return <span className={`text-[13px] px-2.5 py-1.5 block tabnum ${v ? "" : "text-[var(--label-quaternary)]"}`}>{v ? fmtDataLine(v) : "—"}</span>;
   return <InlineCell value={v} type="date" onChange={async nv => {
-    const err = await gravarLine(produtoId, cor, line, { data: nv ? String(nv) : null });
+    const err = await gravarLine(produtoId, cor, line, { data: nv ? String(nv) : null }, temporada);
     if (err) onErro?.(err);
   }} />;
 }
 
-export function LineObsCell({ produtoId, cor, line, reg, canEdit, titulo, onErro }: Base & { titulo: string; onErro?: (msg: string) => void }) {
+export function LineObsCell({ produtoId, cor, line, reg, canEdit, temporada = "", titulo, onErro }: Base & { titulo: string; onErro?: (msg: string) => void }) {
   const [aberto, setAberto] = useState(false);
   const texto = reg?.obs || "";
   const ok = !!reg?.obs_ok;
@@ -96,7 +96,7 @@ export function LineObsCell({ produtoId, cor, line, reg, canEdit, titulo, onErro
           let patch = planoObs(reg, t);
           const okAtual = "obs_ok" in patch ? false : !!reg?.obs_ok;
           if (marcado !== okAtual && (t.trim() || reg?.obs)) patch = { ...patch, ...planoCheck(marcado, quem) };
-          const err = await gravarLine(produtoId, cor, line, patch);
+          const err = await gravarLine(produtoId, cor, line, patch, temporada);
           if (err) onErro?.(err);
         }} />}
     </>

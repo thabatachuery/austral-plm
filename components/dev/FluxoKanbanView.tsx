@@ -19,7 +19,7 @@ import { exportToExcel } from "@/lib/export-excel";
 import { useColunas } from "@/components/ui/ColunasMenu";
 import { useMostruarios } from "@/lib/mostruario-store";
 import { useLines } from "@/lib/line-store";
-import { corCancelada } from "@/lib/line";
+import { corCancelada, temporadaChave } from "@/lib/line";
 import { getMost, resumoMostruario, MOST_RESUMO, MOST_TOM, type MostResumoTipo } from "@/lib/mostruario";
 
 // Filtros extras do quadro (não são colunas do produto).
@@ -163,8 +163,8 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
   const linesMapa = useLines();
   const mostInfoDe = (row: any): MostInfo => {
     const ref = String(row.ref).trim();
-    const temporada = colecaoAtiva && mapa[ref]?.fichas_por_colecao?.[colecaoAtiva]?.length ? colecaoAtiva : "";
-    const cores = coresDe(ref).filter(c => c && !corCancelada(linesMapa, row.id, c));
+    const temporada = temporadaChave(row.colecao, colecaoAtiva && mapa[ref]?.fichas_por_colecao?.[colecaoAtiva]?.length ? colecaoAtiva : "");
+    const cores = coresDe(ref).filter(c => c && !corCancelada(linesMapa, row.id, c, temporada));
     const acoes = cores.map(c => getMost(mostMapa, row.id, temporada, c));
     const r = resumoMostruario(acoes);
     return { tipo: r.tipo, rotulo: r.tipo && !r.sem ? r.texto : MOST_SEM_DEF, pedir: cores.filter((_, i) => acoes[i] === "PEDIR"), sem: r.sem, total: r.total };

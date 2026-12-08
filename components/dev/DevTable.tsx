@@ -29,7 +29,7 @@ import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/c
 import { STATUS_PRECO_OPTS, STATUS_PRECO_STYLE, PRICE_COLS, getPriceVal, casaFiltro, VAZIO, PREENCHIDO, VAZIA } from "@/lib/filtros-preco";
 import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
 import { useLines, mudarStatusLine, gravarLine } from "@/lib/line-store";
-import { getLine, coresCanceladasNoLine, corCancelada, planoObs, LINE_OPCOES, type LineNum } from "@/lib/line";
+import { getLine, coresCanceladasNoLine, corCancelada, planoObs, temporadaChave, LINE_OPCOES, type LineNum } from "@/lib/line";
 import { useMostruarios, gravarMostruario } from "@/lib/mostruario-store";
 import { resumoDasCores, getMost, MOST_RESUMO, MOST_ROTULO, type CorTemporada, type MostAcao } from "@/lib/mostruario";
 import { MostResumoPill } from "@/components/mostruario/MostruarioUI";
@@ -261,39 +261,52 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
 
   const colecoes = useMemo(() => colecoesComTemporadas(rows, temporadasPorRef), [rows, temporadasPorRef]);
 
-  // Cores da ref que entram no total do Mostruário: as do Tec.01 (clássico:
-  // a temporada escolhida nos botões; sem uma só escolhida, todas), menos as
-  // canceladas no LINE.
-  const coresMost = (r: any): CorTemporada[] => {
-    const porTemp = variantesPorColecao[r.ref];
-    const classico = /cl.ssic/i.test(r.colecao || "") || !!porTemp;
+  // Temporada em que LINE e mostruário da ref são lidos e gravados: a
+  // coleção filtrada nos botões; ref com uma temporada só, ela mesma. Ref com
+  // mais de uma temporada e nenhuma (ou várias) filtrada = null: mostra, mas
+  // não edita — senão gravaria na temporada errada. "" = coleção do produto.
+  const tempDe = (r: any): string | null => {
+    const ts = temporadasPorRef[r.ref] || [];
+    const classico = /cl.ssic/i.test(r.colecao || "");
+    if (colecaoAtiva) return temporadaChave(r.colecao, colecaoAtiva === r.colecao || !ts.includes(colecaoAtiva) ? "" : colecaoAtiva);
+    const opcoes = classico ? ts : ["", ...ts.filter(t => t !== r.colecao)];
+    if (opcoes.length <= 1) return opcoes[0] ?? "";
+    return null;
+  };
+  const AVISO_TEMPORADA = "Esta referência tem mais de uma temporada: escolha a temporada nos botões de coleção para preencher.";
+
+  // Cores da ref que entram no total do Mostruário: as do Tec.01 da temporada
+  // (sem temporada definida, todas), menos as canceladas no LINE.
+  const coresMost = (r: any, t: string | null): CorTemporada[] => {
+    const porTemp = variantesPorColecao[r.ref] || {};
+    const daTemp = (x: string): CorTemporada[] => x ? (porTemp[x] || []).map(cor => ({ cor, temporada: x })) : (variantes[r.ref] || []).map(cor => ({ cor, temporada: "" }));
+    const classico = /cl.ssic/i.test(r.colecao || "");
     let l: CorTemporada[];
-    if (classico) {
-      const temps = Object.keys(porTemp || {});
-      const usar = colecaoAtiva && temps.includes(colecaoAtiva) ? [colecaoAtiva] : temps;
-      l = usar.flatMap(t => (porTemp?.[t] || []).map(cor => ({ cor, temporada: t })));
-    } else l = (variantes[r.ref] || []).map(cor => ({ cor, temporada: "" }));
-    return l.filter(x => x.cor && !corCancelada(lines, r.id, x.cor));
+    if (t !== null) l = daTemp(t);
+    else l = [...(classico ? [] : daTemp("")), ...Object.keys(porTemp).filter(x => x !== r.colecao).flatMap(daTemp)];
+    return l.filter(x => x.cor && !corCancelada(lines, r.id, x.cor, x.temporada));
   };
 
   // Os campos de LINE moram em outra tabela (produto_line); entram na linha só
   // para filtrar, ordenar e exportar. O mesmo vale para o total do Mostruário.
   const rowsL = useMemo(() => rows.map((r: any) => {
     const o: any = { ...r };
-    const cm = coresMost(r);
+    const t = tempDe(r);
+    o._temp = t;
+    const cm = coresMost(r, t);
     const res = resumoDasCores(mostMapa, r.id, cm);
     o._most = res.total ? (res.texto || MOST_SEM) : "";
     o._mostRes = res;
     o._mostCores = cm;
     ([1, 2] as LineNum[]).forEach(n => {
-      const l = getLine(lines, r.id, "", n);
+      const l = getLine(lines, r.id, "", n, t ?? "");
       o[`line${n}_status`] = l?.status || "";
       o[`line${n}_data`] = l?.data || "";
       o[`line${n}_obs`] = l?.obs || "";
     });
     return o;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [rows, lines, mostMapa, variantes, variantesPorColecao, colecaoAtiva]);
+  }), [rows, lines, mostMapa, variantes, variantesPorColecao, colecaoAtiva, temporadasPorRef]);
 
   const filtered = useMemo(() => {
     // Os recém-criados saem da filtragem e voltam fixados no topo (ver `novos`).
@@ -497,6 +510,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   // Mostruário da ref inteira: marca todas as cores (as do total) de uma vez.
   const updMost = async (id: number, valor: string | number | null): Promise<string | null> => {
     const r = rowsL.find((x: any) => x.id === id);
+    if (r && r._temp === null) return AVISO_TEMPORADA;
     const cores: CorTemporada[] = r?._mostCores || [];
     if (!cores.length) return "sem cor no Tec.01 da ficha";
     const acao: MostAcao | null = valor === MOST_ROTULO.PEDIR ? "PEDIR" : valor === MOST_ROTULO.ANTIGO ? "ANTIGO" : null;
@@ -516,13 +530,15 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     if (!m) return "coluna desconhecida";
     const n = Number(m[1]) as LineNum;
     const row = rows.find((r: any) => r.id === id);
+    const t = row ? tempDe(row) : "";
+    if (t === null) return AVISO_TEMPORADA;
     if (m[2] === "status") {
-      const r = await mudarStatusLine({ produtoId: id, cor: "", line: n, novo: String(valor ?? ""), statusProduto: row?.status || "" });
+      const r = await mudarStatusLine({ produtoId: id, cor: "", line: n, novo: String(valor ?? ""), statusProduto: row?.status || "", temporada: t });
       if (r.novoStatusProduto !== undefined) setRows((p: any[]) => p.map((x: any) => x.id === id ? { ...x, status: r.novoStatusProduto } : x));
       return r.erro;
     }
-    if (m[2] === "data") return gravarLine(id, "", n, { data: valor ? String(valor) : null });
-    return gravarLine(id, "", n, planoObs(getLine(lines, id, "", n), String(valor ?? "")));
+    if (m[2] === "data") return gravarLine(id, "", n, { data: valor ? String(valor) : null }, t);
+    return gravarLine(id, "", n, planoObs(getLine(lines, id, "", n, t), String(valor ?? "")), t);
   };
 
   // Mesmo caminho da edição célula a célula (upd): alerta de SKU liberado,
@@ -810,8 +826,8 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
               const pill = <MostResumoPill resumo={res} comContagem />;
               const titulo = porCorTexto(row);
               return (
-                <td key={MOST_COL.key} style={{ width: MOST_COL.width, minWidth: MOST_COL.width }} title={titulo || "Sem cor no Tec.01 da ficha"}>
-                  {canEditMost && res.total
+                <td key={MOST_COL.key} style={{ width: MOST_COL.width, minWidth: MOST_COL.width }} title={row._temp === null && canEditMost ? `${AVISO_TEMPORADA}\n${titulo}` : titulo || "Sem cor no Tec.01 da ficha"}>
+                  {canEditMost && res.total && row._temp !== null
                     ? <InlineCell value={res.tipo === "PEDIR" ? MOST_ROTULO.PEDIR : res.tipo === "ANTIGO" ? MOST_ROTULO.ANTIGO : ""} type="select" options={[MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO]} displayEl={pill}
                         onChange={async v => { const e = await updMost(row.id, v); if (e) showError(`Mostruário: ${e}`); }} />
                     : <div className="px-1 py-0.5">{pill}</div>}
@@ -819,17 +835,18 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
               );
             })()] : [];
             return [mainTd, ...mostTd, ...LINE_COLS.filter(lc => isColVisible(lc.key)).map((lc, i, arr) => {
-              const reg = getLine(lines, row.id, "", lc.line);
-              const base = { produtoId: row.id, cor: "", line: lc.line, reg, canEdit: canEditLine, onErro: (m: string) => showError(m) };
+              const tl: string = row._temp ?? "";
+              const reg = getLine(lines, row.id, "", lc.line, tl);
+              const base = { produtoId: row.id, cor: "", line: lc.line, reg, temporada: tl, canEdit: canEditLine && row._temp !== null, onErro: (m: string) => showError(m) };
               let cel: React.ReactNode;
               if (lc.campo === "status") {
-                const canc = coresCanceladasNoLine(lines, row.id, lc.line);
+                const canc = coresCanceladasNoLine(lines, row.id, lc.line, tl);
                 const extra = canc.length ? <span className="text-[11px] font-semibold text-[#A8221D] whitespace-nowrap" title={`Canceladas no LINE ${lc.line}: ${canc.join(", ")}`}>{canc.length} cor{canc.length > 1 ? "es" : ""} canc.</span> : null;
                 cel = <LineStatusCell {...base} statusProduto={row.status} extra={extra}
                   onStatusProduto={novo => setRows((p: any[]) => p.map((r: any) => r.id === row.id ? { ...r, status: novo } : r))} />;
               } else if (lc.campo === "data") cel = <LineDataCell {...base} />;
               else cel = <LineObsCell {...base} titulo={`${row.ref} — ${row.desc || ""}`} />;
-              return <td key={lc.key} style={tdLineStyle(lc.line, lc.width, i === 0 || arr[i - 1].line !== lc.line)}>{cel}</td>;
+              return <td key={lc.key} style={tdLineStyle(lc.line, lc.width, i === 0 || arr[i - 1].line !== lc.line)} title={canEditLine && row._temp === null ? AVISO_TEMPORADA : undefined}>{cel}</td>;
             })];
           }
           if (c.key === posPrecos) {

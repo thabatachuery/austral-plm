@@ -323,8 +323,8 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       const ac = r.cor !== "—" ? getMost(mostMapa, r.id, r._temporada || "", r.cor) : null;
       const x: any = { ...r, _pantone: pantoneDe(r)?.p.valor || "", _most: ac ? MOST_ROTULO[ac] : "" };
       ([1, 2] as LineNum[]).forEach(n => {
-        const proprio = r.cor !== "—" ? getLine(lines, r.id, r.cor, n) : undefined;
-        const daRef = getLine(lines, r.id, "", n);
+        const proprio = r.cor !== "—" ? getLine(lines, r.id, r.cor, n, r._temporada || "") : undefined;
+        const daRef = getLine(lines, r.id, "", n, r._temporada || "");
         x[`line${n}_status`] = proprio?.status || daRef?.status || "";
         x[`_conf_line${n}`] = proprio?.status ? CONF_VARIANTE : daRef?.status ? CONF_DEV : CONF_NAO;
         x[`line${n}_data`] = proprio?.data || "";
@@ -392,9 +392,10 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     const m = key.match(/^line([12])_(status|data|obs)$/);
     if (!m) return "coluna desconhecida";
     const n = Number(m[1]) as LineNum;
-    if (m[2] === "status") return (await mudarStatusLine({ produtoId: r.id, cor: r.cor, line: n, novo: String(valor ?? ""), statusProduto: r.status || "" })).erro;
-    if (m[2] === "data") return gravarLine(r.id, r.cor, n, { data: valor ? String(valor) : null });
-    return gravarLine(r.id, r.cor, n, planoObs(getLine(lines, r.id, r.cor, n), String(valor ?? "")));
+    const t = r._temporada || "";
+    if (m[2] === "status") return (await mudarStatusLine({ produtoId: r.id, cor: r.cor, line: n, novo: String(valor ?? ""), statusProduto: r.status || "", temporada: t })).erro;
+    if (m[2] === "data") return gravarLine(r.id, r.cor, n, { data: valor ? String(valor) : null }, t);
+    return gravarLine(r.id, r.cor, n, planoObs(getLine(lines, r.id, r.cor, n, t), String(valor ?? "")), t);
   };
   const handleBulkEdit = async (campo: BulkField, valor: string | number | null) => {
     const alvo = vr.filter(r => selected.has(r._vid));
@@ -425,9 +426,10 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   ));
   const lineTds = (r: any) => LINES_VIS.map((lc, i) => {
     const semCor = r.cor === "—";
-    const reg = semCor ? undefined : getLine(lines, r.id, r.cor, lc.line);
-    const daRef = getLine(lines, r.id, "", lc.line);
-    const base = { produtoId: r.id, cor: r.cor, line: lc.line, reg, canEdit: canEditLine && !semCor, onErro: (m: string) => showError(m) };
+    const tl = r._temporada || "";
+    const reg = semCor ? undefined : getLine(lines, r.id, r.cor, lc.line, tl);
+    const daRef = getLine(lines, r.id, "", lc.line, tl);
+    const base = { produtoId: r.id, cor: r.cor, line: lc.line, reg, temporada: tl, canEdit: canEditLine && !semCor, onErro: (m: string) => showError(m) };
     const cel = lc.campo === "status" ? <LineStatusCell {...base} herdado={daRef?.status || undefined} />
       : lc.campo === "data" ? <LineDataCell {...base} />
       : <LineObsCell {...base} titulo={`${r.ref} — ${r.cor}${r._temporada ? ` (${r._temporada})` : ""}`} />;

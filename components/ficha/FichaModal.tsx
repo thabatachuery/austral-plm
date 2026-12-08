@@ -17,7 +17,7 @@ import { criarTradutor, rotuloProva, rotuloFotosProva, rotuloAnotacoesProva, nom
 import FichaPDF from "./FichaPDF";
 import LineFaixaFicha from "@/components/line/LineFaixaFicha";
 import { useLines, recarregarLinesDoProduto } from "@/lib/line-store";
-import { coresCanceladas as coresCanceladasLine } from "@/lib/line";
+import { coresCanceladas as coresCanceladasLine, temporadaChave } from "@/lib/line";
 import { useMostruarios, recarregarMostDoProduto } from "@/lib/mostruario-store";
 import { mostruarioDaFicha } from "@/lib/mostruario";
 import { MostruarioFichaBox } from "@/components/mostruario/MostruarioUI";
@@ -42,7 +42,6 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   // ganha o selo CANCELADA LINE aqui e some do PDF).
   const lines = useLines();
   useEffect(() => { if (row?.id) recarregarLinesDoProduto(row.id).catch(() => {}); }, [row?.id]);
-  const canceladasLine = useMemo(() => (row?.id ? coresCanceladasLine(lines, row.id) : []), [lines, row?.id]);
   // Mostruário por cor (pedir x usar antigo): quadro em destaque e PDF.
   const mostMapa = useMostruarios();
   useEffect(() => { if (row?.id) recarregarMostDoProduto(row.id).catch(() => {}); }, [row?.id]);
@@ -180,6 +179,9 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   const [viraTemporadas, setViraTemporadas] = useState(false);
   const isClassic = /cl.ssic/i.test(row.colecao || "") || temTemporadas || viraTemporadas;
   const [selectedColecao, setSelectedColecao] = useState<string | null>(null);
+  // LINE e mostruário valem para a temporada aberta (ficha da coleção = "").
+  const temporadaLine = temporadaChave(row?.colecao, isClassic ? selectedColecao : null);
+  const canceladasLine = useMemo(() => (row?.id ? coresCanceladasLine(lines, row.id, temporadaLine) : []), [lines, row?.id, temporadaLine]);
   const [colecaoOpts, setColecaoOpts] = useState<string[]>([]);
   const [newColecaoMode, setNewColecaoMode] = useState(false);
   const [colecaoCadOpts, setColecaoCadOpts] = useState<string[]>([]);
@@ -936,7 +938,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   const valorGrad = (g: any, t: string) => valorNoTamanho(g, t, tabTamanhos);
 
   // Mostruário (total da ref + cada cor) para o PDF; clássico = temporada aberta.
-  const mostTemporada = isClassic ? selectedColecao : null;
+  const mostTemporada = temporadaLine;
   const mostruarioPDF = mostruarioDaFicha(mostMapa, row?.id, mostTemporada, tec[0]?.cores || [], canceladasLine);
 
   // Print mode — render only the PDF component
@@ -1068,7 +1070,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
 
         {/* Somente leitura: o conteúdo das abas não recebe clique nem digitação.
             Abas, exportar PDF e fechar ficam fora deste bloco e seguem funcionando. */}
-        <LineFaixaFicha produtoId={row.id} lines={lines} coresDaFicha={(tec[0]?.cores || []).filter(Boolean)} podeMarcar={!somenteLeitura} />
+        <LineFaixaFicha produtoId={row.id} lines={lines} coresDaFicha={(tec[0]?.cores || []).filter(Boolean)} podeMarcar={!somenteLeitura} temporada={temporadaLine} />
         {somenteLeitura && (
           <div className="mx-3 sm:mx-6 mt-3 text-[12px] font-medium text-[var(--label-secondary)] bg-[var(--bg-secondary)] rounded-lg px-3 py-2">
             Somente visualização — para alterar a ficha, abra pelo Desenvolvimento.

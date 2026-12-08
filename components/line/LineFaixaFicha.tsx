@@ -9,19 +9,19 @@ import { LINE_TOM, fmtDataLine, getLine, coresComLine, coresCanceladasNoLine, pl
 import { gravarLine } from "@/lib/line-store";
 import { LinePill } from "./LineCells";
 
-export default function LineFaixaFicha({ produtoId, lines, coresDaFicha, podeMarcar }: { produtoId: number; lines: LineMap; coresDaFicha: string[]; podeMarcar: boolean }) {
+export default function LineFaixaFicha({ produtoId, lines, coresDaFicha, podeMarcar, temporada = "" }: { produtoId: number; lines: LineMap; coresDaFicha: string[]; podeMarcar: boolean; temporada?: string }) {
   const { user } = useAuth();
   const [mostrarCorrigidas, setMostrarCorrigidas] = useState(false);
   const [erro, setErro] = useState("");
 
   const blocos = ([1, 2] as LineNum[]).map(n => {
-    const ref = getLine(lines, produtoId, "", n);
+    const ref = getLine(lines, produtoId, "", n, temporada);
     // Só cores desta ficha (clássico: a temporada aberta).
-    const cores = coresComLine(lines, produtoId).filter(c => coresDaFicha.includes(c)).sort();
+    const cores = coresComLine(lines, produtoId, temporada).filter(c => coresDaFicha.includes(c)).sort();
     const obs: { rotulo: string; reg: LineReg }[] = [];
     if (ref?.obs) obs.push({ rotulo: "Referência", reg: ref });
-    cores.forEach(c => { const r = getLine(lines, produtoId, c, n); if (r?.obs) obs.push({ rotulo: c, reg: r }); });
-    const canceladas = coresCanceladasNoLine(lines, produtoId, n).filter(c => coresDaFicha.includes(c));
+    cores.forEach(c => { const r = getLine(lines, produtoId, c, n, temporada); if (r?.obs) obs.push({ rotulo: c, reg: r }); });
+    const canceladas = coresCanceladasNoLine(lines, produtoId, n, temporada).filter(c => coresDaFicha.includes(c));
     return { n, ref, obs, canceladas };
   });
 
@@ -32,7 +32,7 @@ export default function LineFaixaFicha({ produtoId, lines, coresDaFicha, podeMar
 
   const marcar = async (reg: LineReg, v: boolean) => {
     setErro("");
-    const e = await gravarLine(reg.produto_id, reg.cor, reg.line, planoCheck(v, nomeUsuario(user)));
+    const e = await gravarLine(reg.produto_id, reg.cor, reg.line, planoCheck(v, nomeUsuario(user)), temporada);
     if (e) setErro(e);
   };
 

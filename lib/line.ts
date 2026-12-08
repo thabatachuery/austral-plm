@@ -11,6 +11,9 @@
 //   Cancelar cor não mexe no Status atual.
 // - Cor cancelada no LINE some do PDF da ficha (ver semCoresCanceladas).
 // - Nada disso dispara o popup de alerta de SKU liberado.
+// - Por TEMPORADA (migration 049): vale na temporada em que foi preenchido.
+//   temporada "" = ref normal e tudo o que foi preenchido antes da 049 — numa
+//   temporada sem registro próprio, o "" ainda aparece (legado).
 import { STATUS_ESTILO } from "@/lib/constants";
 
 export type LineNum = 1 | 2;
@@ -36,6 +39,7 @@ export const LINE_TOM: Record<LineNum, { head: string; headTx: string; cell: str
 
 export type LineReg = {
   produto_id: number;
+  temporada?: string;
   cor: string;
   line: LineNum;
   status: string | null;
@@ -49,8 +53,13 @@ export type LineReg = {
 
 export type LineMap = Record<string, LineReg>;
 
-export const lineKey = (produtoId: number, cor: string, line: LineNum) => `${produtoId}:${cor || ""}:${line}`;
-export const getLine = (map: LineMap, produtoId: number, cor: string, line: LineNum): LineReg | undefined => map[lineKey(produtoId, cor, line)];
+export const lineKey = (produtoId: number, cor: string, line: LineNum, temporada = "") => `${produtoId}:${temporada || ""}:${cor || ""}:${line}`;
+export const getLine = (map: LineMap, produtoId: number, cor: string, line: LineNum, temporada = ""): LineReg | undefined =>
+  map[lineKey(produtoId, cor, line, temporada)] || (temporada ? map[lineKey(produtoId, cor, line, "")] : undefined);
+
+/** Temporada da chave: a coleção do próprio produto (ou nenhuma) vira "". */
+export const temporadaChave = (colecaoProduto: string | null | undefined, temporada: string | null | undefined) =>
+  !temporada || temporada === (colecaoProduto || "") ? "" : temporada;
 
 export const hojeISO = () => {
   const d = new Date();
@@ -61,16 +70,19 @@ export const fmtDataLine = (iso?: string | null) => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
 };
 
-/** Cores com registro próprio de LINE (cor ≠ "") de uma referência. */
-export function coresComLine(map: LineMap, produtoId: number): string[] {
+/** Cores com registro próprio de LINE (cor ≠ "") de uma referência, na temporada (ou legado). */
+export function coresComLine(map: LineMap, produtoId: number, temporada = ""): string[] {
   const s = new Set<string>();
-  for (const r of Object.values(map)) if (r.produto_id === produtoId && r.cor) s.add(r.cor);
+  for (const r of Object.values(map)) {
+    const t = r.temporada || "";
+    if (r.produto_id === produtoId && r.cor && (t === temporada || t === "")) s.add(r.cor);
+  }
   return Array.from(s);
 }
 
 /** Cores canceladas naquele LINE (só o que foi marcado na própria cor). */
-export function coresCanceladasNoLine(map: LineMap, produtoId: number, line: LineNum): string[] {
-  return coresComLine(map, produtoId).filter(c => getLine(map, produtoId, c, line)?.status === LINE_CANCELADO).sort();
+export function coresCanceladasNoLine(map: LineMap, produtoId: number, line: LineNum, temporada = ""): string[] {
+  return coresComLine(map, produtoId, temporada).filter(c => getLine(map, produtoId, c, line, temporada)?.status === LINE_CANCELADO).sort();
 }
 
 /**
@@ -79,14 +91,14 @@ export function coresCanceladasNoLine(map: LineMap, produtoId: number, line: Lin
  * voltou na produção (LINE 2 = OK) volta a sair no PDF. A REF cancelada não
  * entra aqui — a ficha inteira já sai como CANCELADO.
  */
-export function corCancelada(map: LineMap, produtoId: number, cor: string): boolean {
+export function corCancelada(map: LineMap, produtoId: number, cor: string, temporada = ""): boolean {
   if (!cor) return false;
-  const ef = getLine(map, produtoId, cor, 2)?.status || getLine(map, produtoId, cor, 1)?.status || "";
+  const ef = getLine(map, produtoId, cor, 2, temporada)?.status || getLine(map, produtoId, cor, 1, temporada)?.status || "";
   return ef === LINE_CANCELADO;
 }
 
-export function coresCanceladas(map: LineMap, produtoId: number): string[] {
-  return coresComLine(map, produtoId).filter(c => corCancelada(map, produtoId, c));
+export function coresCanceladas(map: LineMap, produtoId: number, temporada = ""): string[] {
+  return coresComLine(map, produtoId, temporada).filter(c => corCancelada(map, produtoId, c, temporada));
 }
 
 /**
@@ -96,16 +108,16 @@ export function coresCanceladas(map: LineMap, produtoId: number): string[] {
  * cancelando) e o novo Status atual (undefined = não mexe).
  */
 export function planoMudancaStatus(args: {
-  map: LineMap; produtoId: number; cor: string; line: LineNum; novo: string; statusProduto: string;
+  map: LineMap; produtoId: number; cor: string; line: LineNum; novo: string; statusProduto: string; temporada?: string;
 }): { patch: Partial<LineReg>; patchOutro?: Partial<LineReg>; novoStatusProduto?: string } {
-  const { map, produtoId, cor, line, novo, statusProduto } = args;
-  const atual = getLine(map, produtoId, cor, line);
+  const { map, produtoId, cor, line, novo, statusProduto, temporada = "" } = args;
+  const atual = getLine(map, produtoId, cor, line, temporada);
   const antes = atual?.status || "";
   const patch: Partial<LineReg> = { status: novo || null, data: novo ? hojeISO() : null };
   if (cor || antes === novo) return { patch };
 
   const outroN: LineNum = line === 1 ? 2 : 1;
-  const outro = getLine(map, produtoId, "", outroN);
+  const outro = getLine(map, produtoId, "", outroN, temporada);
   const outroCancelando = outro?.status === LINE_CANCELADO;
 
   if (novo === LINE_CANCELADO) {

@@ -44,20 +44,25 @@ export function useLines(): LineMap {
 
 export function getMapaLines(): LineMap { return mapa; }
 
-function aplicarLocal(produtoId: number, cor: string, line: LineNum, patch: Partial<LineReg>) {
-  const k = lineKey(produtoId, cor, line);
-  const base: LineReg = mapa[k] || { produto_id: produtoId, cor: cor || "", line, status: null, data: null, obs: null, obs_ok: false, obs_ok_por: null, obs_ok_em: null, status_anterior: null };
+function aplicarLocal(produtoId: number, cor: string, line: LineNum, patch: Partial<LineReg>, temporada = "") {
+  const k = lineKey(produtoId, cor, line, temporada);
+  // Primeira gravação na temporada parte do legado (""), se houver.
+  const legado = temporada ? mapa[lineKey(produtoId, cor, line, "")] : undefined;
+  const base: LineReg = mapa[k] || (legado ? { ...legado, temporada } : null) || { produto_id: produtoId, temporada, cor: cor || "", line, status: null, data: null, obs: null, obs_ok: false, obs_ok_por: null, obs_ok_em: null, status_anterior: null };
   mapa = { ...mapa, [k]: { ...base, ...patch } };
 }
 
 /** Grava um patch qualquer (data, obs, check). Otimista; desfaz se falhar. */
-export async function gravarLine(produtoId: number, cor: string, line: LineNum, patch: Partial<LineReg>): Promise<string | null> {
+export async function gravarLine(produtoId: number, cor: string, line: LineNum, patch: Partial<LineReg>, temporada = ""): Promise<string | null> {
   if (!Object.keys(patch).length) return null;
-  const k = lineKey(produtoId, cor, line);
+  const k = lineKey(produtoId, cor, line, temporada);
   const antes = mapa[k];
-  aplicarLocal(produtoId, cor, line, patch);
+  aplicarLocal(produtoId, cor, line, patch, temporada);
   avisar();
-  const err = await upsertLine(produtoId, cor, line, patch);
+  // Grava o registro inteiro: na 1ª vez numa temporada leva junto o que vinha do legado.
+  const { produto_id: _p, temporada: _t, cor: _c, line: _l, ...campos } = mapa[k];
+  void _p; void _t; void _c; void _l;
+  const err = await upsertLine(produtoId, cor, line, { ...campos, ...patch }, temporada);
   if (err) {
     const n = { ...mapa };
     if (antes) n[k] = antes; else delete n[k];
@@ -72,12 +77,12 @@ export async function gravarLine(produtoId: number, cor: string, line: LineNum, 
  * Status atual (CANCELADO / volta ao de antes). Devolve o novo Status atual
  * gravado (pra tela atualizar a linha do SKU) ou o erro.
  */
-export async function mudarStatusLine(args: { produtoId: number; cor: string; line: LineNum; novo: string; statusProduto: string }): Promise<{ erro: string | null; novoStatusProduto?: string }> {
-  const { produtoId, cor, line, novo, statusProduto } = args;
-  const plano = planoMudancaStatus({ map: mapa, produtoId, cor, line, novo, statusProduto });
-  const err = await gravarLine(produtoId, cor, line, plano.patch);
+export async function mudarStatusLine(args: { produtoId: number; cor: string; line: LineNum; novo: string; statusProduto: string; temporada?: string }): Promise<{ erro: string | null; novoStatusProduto?: string }> {
+  const { produtoId, cor, line, novo, statusProduto, temporada = "" } = args;
+  const plano = planoMudancaStatus({ map: mapa, produtoId, cor, line, novo, statusProduto, temporada });
+  const err = await gravarLine(produtoId, cor, line, plano.patch, temporada);
   if (err) return { erro: err };
-  if (plano.patchOutro) await gravarLine(produtoId, "", line === 1 ? 2 : 1, plano.patchOutro);
+  if (plano.patchOutro) await gravarLine(produtoId, "", line === 1 ? 2 : 1, plano.patchOutro, temporada);
   if (plano.novoStatusProduto !== undefined && plano.novoStatusProduto !== statusProduto) {
     const e2 = await updateProdutoFields(produtoId, { status: plano.novoStatusProduto });
     if (e2) return { erro: `LINE salvo, mas o Status atual não mudou: ${e2}` };

@@ -440,16 +440,19 @@ export async function fetchLines(produtoId?: number): Promise<Record<string, any
     ? ((await sb().from("produto_line").select("*").eq("produto_id", produtoId)).data || [])
     : await selectAll((de, ate) => sb().from("produto_line").select("*").range(de, ate), "fetchLines");
   const map: Record<string, any> = {};
-  data.forEach((r: any) => { map[`${r.produto_id}:${r.cor || ""}:${r.line}`] = r; });
+  data.forEach((r: any) => { map[`${r.produto_id}:${r.temporada || ""}:${r.cor || ""}:${r.line}`] = r; });
   return map;
 }
 
-export async function upsertLine(produtoId: number, cor: string, line: number, patch: Record<string, any>): Promise<string | null> {
+export async function upsertLine(produtoId: number, cor: string, line: number, patch: Record<string, any>, temporada = ""): Promise<string | null> {
+  const { atualizado_em: _a, ...campos } = patch;
+  void _a;
   const { error } = await sb()
     .from("produto_line")
-    .upsert({ produto_id: produtoId, cor: cor || "", line, ...patch, atualizado_em: new Date().toISOString() }, { onConflict: "produto_id,cor,line" });
+    .upsert({ produto_id: produtoId, temporada: temporada || "", cor: cor || "", line, ...campos, atualizado_em: new Date().toISOString() }, { onConflict: "produto_id,temporada,cor,line" });
   if (error) {
-    console.error("upsertLine:", { produtoId, cor, line, patch, error });
+    console.error("upsertLine:", { produtoId, temporada, cor, line, patch, error });
+    if (/temporada|no unique or exclusion constraint/i.test(error.message || "")) return "Falta rodar a migration 049 (LINE por temporada) no Supabase.";
     if (/produto_line/.test(error.message || "") && /does not exist|schema cache/i.test(error.message || "")) return "Falta rodar a migration 047 (LINE) no Supabase.";
     return error.message || "Erro ao salvar";
   }
