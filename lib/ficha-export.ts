@@ -130,6 +130,8 @@ export async function carregarFichaParaPDF(row: any): Promise<DadosFichaPDF> {
     row,
     tec,
     avi,
+    // Temporada da ficha resolvida (clássico): chave do mostruário por cor.
+    mostTemporada: ficha?.colecao || null,
     pil: ficha?.pilotagem?.length ? ficha.pilotagem : PILOTAGEM_PADRAO,
     pts: tEsp ? (ficha?.pontosEspeciais || []) : pts,
     // Especial: medidas base da ficha + graduação atual da tabela padrão.

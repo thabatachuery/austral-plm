@@ -29,7 +29,10 @@ import { naColecao, colecoesComTemporadas, type TemporadasPorRef } from "@/lib/c
 import { STATUS_PRECO_OPTS, STATUS_PRECO_STYLE, PRICE_COLS, getPriceVal, casaFiltro, VAZIO, PREENCHIDO, VAZIA } from "@/lib/filtros-preco";
 import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
 import { useLines, mudarStatusLine, gravarLine } from "@/lib/line-store";
-import { getLine, coresCanceladasNoLine, planoObs, LINE_OPCOES, type LineNum } from "@/lib/line";
+import { getLine, coresCanceladasNoLine, corCancelada, planoObs, LINE_OPCOES, type LineNum } from "@/lib/line";
+import { useMostruarios, gravarMostruario } from "@/lib/mostruario-store";
+import { resumoDasCores, getMost, MOST_RESUMO, MOST_ROTULO, type CorTemporada, type MostAcao } from "@/lib/mostruario";
+import { MostResumoPill } from "@/components/mostruario/MostruarioUI";
 
 // "2026-03-13" -> "13/03/26" (compacto para a lista de pedidos)
 function fmtDataBR(iso?: string): string {
@@ -38,7 +41,12 @@ function fmtDataBR(iso?: string): string {
   return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : String(iso);
 }
 
-type Props = { rows: any[]; setRows: (fn: any) => void; onOpenFicha: (row: any) => void; userEmail?: string; readOnly?: boolean; permPrefix?: string; hiddenColumns?: string[]; temporadasPorRef?: TemporadasPorRef };
+type Props = { rows: any[]; setRows: (fn: any) => void; onOpenFicha: (row: any) => void; userEmail?: string; readOnly?: boolean; permPrefix?: string; hiddenColumns?: string[]; temporadasPorRef?: TemporadasPorRef;
+  // Cores de cada ref (Tec.01), para o total do Mostruário: normal e clássico por temporada.
+  variantes?: Record<string, string[]>; variantesPorColecao?: Record<string, Record<string, string[]>> };
+// Coluna Mostruário (total da ref): fica entre o Status / Piloto e os LINEs.
+const MOST_COL = { key: "_most", label: "Mostruário", width: 230 };
+const MOST_SEM = "não definido";
 // Forn. tecido é só leitura (vem do cadastro do tecido), mas também filtra.
 const FC = COLUMNS.filter(c => (c.type === "select" && c.cad && c.key !== "colecao") || c.key === "forn_tecido");
 const ALWAYS_VISIBLE = ["ref"];
@@ -63,7 +71,7 @@ const MULT_KEYS = new Set(["markup_inicial", "_markup_target", "_markup_final"])
 
 
 
-export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOnly = false, permPrefix = "", hiddenColumns = [], temporadasPorRef = {} }: Props) {
+export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOnly = false, permPrefix = "", hiddenColumns = [], temporadasPorRef = {}, variantes = {}, variantesPorColecao = {} }: Props) {
   const { user } = useAuth();
   const isAdmin = user?.app_metadata?.role === "admin";
   const perms: Record<string, boolean> = user?.app_metadata?.permissions || {};
@@ -73,6 +81,10 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   // LINE 1 / LINE 2: edita só no Estilo › Desenvolvimento (permissão "line").
   const lines = useLines();
   const canEditLine = !readOnly && permPrefix !== "compras_" && (isAdmin || perms["line"] === true);
+  // Mostruário por cor (pedir x usar antigo): aqui o total da ref; escolher
+  // um valor marca todas as cores de uma vez. Permissão do "Piloto / mostr.".
+  const mostMapa = useMostruarios();
+  const canEditMost = !readOnly && permPrefix !== "compras_" && canEdit("piloto_most");
 
   const colsStorageKey = `plm_cols_${permPrefix || "estilo"}`;
   const filtersKey = `plm_filters_${permPrefix || "estilo"}`;
@@ -156,6 +168,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   const toggleCol = (key: string) => setVisibleCols(p => ({ ...p, [key]: !isColVisible(key) }));
   const toggleableCols = [
     ...COLUMNS.filter(c => !ALWAYS_VISIBLE.includes(c.key) && !hiddenColumns.includes(c.key)),
+    MOST_COL,
     ...LINE_COLS,
     ...(permPrefix === "compras_" ? [...COMPRAS_STATUS_COLS, ...PRICE_COLS] : []),
   ];
@@ -248,10 +261,30 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
 
   const colecoes = useMemo(() => colecoesComTemporadas(rows, temporadasPorRef), [rows, temporadasPorRef]);
 
+  // Cores da ref que entram no total do Mostruário: as do Tec.01 (clássico:
+  // a temporada escolhida nos botões; sem uma só escolhida, todas), menos as
+  // canceladas no LINE.
+  const coresMost = (r: any): CorTemporada[] => {
+    const porTemp = variantesPorColecao[r.ref];
+    const classico = /cl.ssic/i.test(r.colecao || "") || !!porTemp;
+    let l: CorTemporada[];
+    if (classico) {
+      const temps = Object.keys(porTemp || {});
+      const usar = colecaoAtiva && temps.includes(colecaoAtiva) ? [colecaoAtiva] : temps;
+      l = usar.flatMap(t => (porTemp?.[t] || []).map(cor => ({ cor, temporada: t })));
+    } else l = (variantes[r.ref] || []).map(cor => ({ cor, temporada: "" }));
+    return l.filter(x => x.cor && !corCancelada(lines, r.id, x.cor));
+  };
+
   // Os campos de LINE moram em outra tabela (produto_line); entram na linha só
-  // para filtrar, ordenar e exportar.
+  // para filtrar, ordenar e exportar. O mesmo vale para o total do Mostruário.
   const rowsL = useMemo(() => rows.map((r: any) => {
     const o: any = { ...r };
+    const cm = coresMost(r);
+    const res = resumoDasCores(mostMapa, r.id, cm);
+    o._most = res.total ? (res.texto || MOST_SEM) : "";
+    o._mostRes = res;
+    o._mostCores = cm;
     ([1, 2] as LineNum[]).forEach(n => {
       const l = getLine(lines, r.id, "", n);
       o[`line${n}_status`] = l?.status || "";
@@ -259,7 +292,8 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
       o[`line${n}_obs`] = l?.obs || "";
     });
     return o;
-  }), [rows, lines]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [rows, lines, mostMapa, variantes, variantesPorColecao, colecaoAtiva]);
 
   const filtered = useMemo(() => {
     // Os recém-criados saem da filtragem e voltam fixados no topo (ver `novos`).
@@ -457,7 +491,23 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
           key: c.key, label: c.label, type: c.type as BulkField["type"],
           options: c.type === "select" ? (c.key === "status" && !(cad.status||[]).length ? [STATUS_ESTILO.DESENVOLVIMENTO, STATUS_ESTILO.MOSTARIO_LIBERADO, STATUS_ESTILO.PRODUCAO_LIBERADA, STATUS_ESTILO.CANCELADO] : (cad[c.cad!] || [])) : undefined,
         }))
+        .concat(canEditMost ? [{ key: "_most", label: "Mostruário (todas as cores)", type: "select" as BulkField["type"], options: [MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO] }] : [])
         .concat(canEditLine ? LINE_COLS.map(lc => ({ key: lc.key, label: lc.label, type: (lc.campo === "status" ? "select" : lc.campo === "data" ? "date" : "text") as BulkField["type"], options: lc.campo === "status" ? [...LINE_OPCOES] : undefined })) : []));
+
+  // Mostruário da ref inteira: marca todas as cores (as do total) de uma vez.
+  const updMost = async (id: number, valor: string | number | null): Promise<string | null> => {
+    const r = rowsL.find((x: any) => x.id === id);
+    const cores: CorTemporada[] = r?._mostCores || [];
+    if (!cores.length) return "sem cor no Tec.01 da ficha";
+    const acao: MostAcao | null = valor === MOST_ROTULO.PEDIR ? "PEDIR" : valor === MOST_ROTULO.ANTIGO ? "ANTIGO" : null;
+    return gravarMostruario(cores.map(c => ({ produtoId: id, temporada: c.temporada, cor: c.cor })), acao, nomeUsuario(user));
+  };
+
+  // Exportação: "PRETO: PEDIR MOSTRUÁRIO | AZUL: USAR MOSTRUÁRIO ANTIGO".
+  const porCorTexto = (row: any) => (row._mostCores || []).map((c: CorTemporada) => {
+    const a = getMost(mostMapa, row.id, c.temporada, c.cor);
+    return `${c.cor}${c.temporada && !colecaoAtiva ? ` (${c.temporada})` : ""}: ${a ? MOST_ROTULO[a] : "—"}`;
+  }).join(" | ");
 
   // LINE em massa: mesmo caminho da célula (data do dia, Status atual da ref
   // quando cancela/volta, texto novo desmarca o "corrigido").
@@ -482,7 +532,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     if (!ids.length) return;
     const erros: string[] = [];
     for (let i = 0; i < ids.length; i += 6) {
-      const lote = await Promise.all(ids.slice(i, i + 6).map((id: number) => campo.key.startsWith("line") ? updLine(id, campo.key, valor) : upd(id, campo.key, valor, true)));
+      const lote = await Promise.all(ids.slice(i, i + 6).map((id: number) => campo.key === "_most" ? updMost(id, valor) : campo.key.startsWith("line") ? updLine(id, campo.key, valor) : upd(id, campo.key, valor, true)));
       lote.forEach((e, j) => { if (e) erros.push(`${rows.find((r:any) => r.id === ids[i + j])?.ref || ids[i + j]}: ${e}`); });
     }
     const ok = ids.length - erros.length;
@@ -500,6 +550,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   const sf2 = (k:string,v:string[]) => setFl(p=>comFiltro(p,k,v));
   const filtrosDef: { key: string; label: string; options: string[] }[] = [
     ...FC.filter(c => !hiddenColumns.includes(c.key)).map(c => ({ key: c.key, label: c.label, options: uv(c.key) })),
+    { key: "_most", label: "Mostruário", options: [MOST_RESUMO.PEDIR, MOST_RESUMO.ANTIGO, MOST_RESUMO.PARCIAL, MOST_SEM, VAZIO] },
     { key: "line1_status", label: "LINE 1", options: [...LINE_OPCOES, VAZIO] },
     { key: "line2_status", label: "LINE 2", options: [...LINE_OPCOES, VAZIO] },
     ...(permPrefix === "compras_" ? [
@@ -513,8 +564,10 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     const visStat = permPrefix === "compras_" ? COMPRAS_STATUS_COLS.filter(c => isColVisible(c.key)) : [];
     const visPrice= permPrefix === "compras_" ? PRICE_COLS.filter(c => isColVisible(c.key)) : [];
     const visLine = LINE_COLS.filter(c => isColVisible(c.key));
+    const visMost = isColVisible(MOST_COL.key);
     const headers = [
       ...visReg.map(c => c.label),
+      ...(visMost ? [MOST_COL.label, "Mostruário por cor"] : []),
       ...visLine.map(c => c.label),
       ...visStat.map(c => c.label),
       ...visPrice.map(c => c.label),
@@ -524,6 +577,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
         if (c.type === "readonly") return row[c.key] || "";
         return row[c.key] ?? "";
       }),
+      ...(visMost ? [row._most || "", porCorTexto(row)] : []),
       ...visLine.map(c => c.campo === "data" ? fmtExcelDate(row[c.key]) : (row[c.key] || "")),
       ...visStat.map(c => row[c.key] || ""),
       ...visPrice.map(c => {
@@ -699,7 +753,17 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
           </th>
         );
         if (c.key === ancoraLine) {
-          return [mainTh, ...LINE_COLS.filter(lc => isColVisible(lc.key)).map((lc, i, arr) => (
+          const mostTh = isColVisible(MOST_COL.key) ? [(
+            <th key={MOST_COL.key} style={{ width: MOST_COL.width, minWidth: MOST_COL.width }}>
+              <button onClick={() => toggleSort(MOST_COL.key)} className={`inline-flex items-center gap-1 select-none cursor-pointer hover:text-[var(--label-primary)] transition-colors ${sort?.key===MOST_COL.key?"text-[var(--system-blue)]":""}`} title="Pedir mostruário x usar mostruário antigo — total das cores da referência">
+                <span>{MOST_COL.label}</span>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className={sort?.key===MOST_COL.key?"opacity-100":"opacity-30"}>
+                  {sort?.key===MOST_COL.key&&sort?.dir==="desc"?<path d="M6 9l6 6 6-6"/>:<path d="M18 15l-6-6-6 6"/>}
+                </svg>
+              </button>
+            </th>
+          )] : [];
+          return [mainTh, ...mostTh, ...LINE_COLS.filter(lc => isColVisible(lc.key)).map((lc, i, arr) => (
             <th key={lc.key} style={thLineStyle(lc.line, lc.width, i === 0 || arr[i - 1].line !== lc.line)}>
               <button onClick={() => toggleSort(lc.key)} className="inline-flex items-center gap-1 select-none cursor-pointer" style={{ color: "inherit" }}>
                 <span>{lc.label}</span>
@@ -741,7 +805,20 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
           const isSticky = isStickyCol(c.key);
           const mainTd = <td key={c.key} style={{width:c.width,minWidth:c.width,...(isSticky?{position:"sticky",left:stickyLeft[c.key as "ref"|"link_ficha"],zIndex:2,background:"var(--bg-primary)",...(c.key===ultimaSticky?{boxShadow:"2px 0 4px rgba(0,0,0,0.04)"}:{})}:{})}}>{c.type==="action"?<div style={{display:"flex",gap:4}}><button onClick={()=>onOpenFicha(colecaoAtiva&&row.colecao!==colecaoAtiva?{...row,_temporada:colecaoAtiva}:row)} className="apple-btn-secondary text-[12px] py-1 px-3">Abrir</button>{!readOnly&&canAdd&&permPrefix!=="compras_"&&<button onClick={()=>{setCloneSource(row);setCloneRef("");}} title="Clonar SKU" className="apple-btn-secondary text-[12px] py-1 px-2"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg></button>}</div>:c.type==="readonly"?<span className="text-[13px] px-2.5 py-1.5 block text-[var(--label-secondary)]">{row[c.key]||"—"}</span>:(readOnly||permPrefix==="compras_")?<span style={{fontSize:13,padding:"6px 10px",display:"block",color:"var(--label-secondary)"}}>{row[c.key]||"—"}</span>:canEdit(c.key)?<InlineCell value={row[c.key]} type={c.type} options={c.cad?opts(c.cad):undefined} isStatus={c.key==="status"} onChange={v=>upd(row.id,c.key,v)}/>:<span style={{fontSize:13,padding:"6px 10px",display:"block",color:"var(--label-tertiary)",cursor:"default"}} title="Sem permissão para editar">{row[c.key]||"—"}</span>}</td>;
           if (c.key === ancoraLine) {
-            return [mainTd, ...LINE_COLS.filter(lc => isColVisible(lc.key)).map((lc, i, arr) => {
+            const mostTd = isColVisible(MOST_COL.key) ? [(() => {
+              const res = row._mostRes;
+              const pill = <MostResumoPill resumo={res} comContagem />;
+              const titulo = porCorTexto(row);
+              return (
+                <td key={MOST_COL.key} style={{ width: MOST_COL.width, minWidth: MOST_COL.width }} title={titulo || "Sem cor no Tec.01 da ficha"}>
+                  {canEditMost && res.total
+                    ? <InlineCell value={res.tipo === "PEDIR" ? MOST_ROTULO.PEDIR : res.tipo === "ANTIGO" ? MOST_ROTULO.ANTIGO : ""} type="select" options={[MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO]} displayEl={pill}
+                        onChange={async v => { const e = await updMost(row.id, v); if (e) showError(`Mostruário: ${e}`); }} />
+                    : <div className="px-1 py-0.5">{pill}</div>}
+                </td>
+              );
+            })()] : [];
+            return [mainTd, ...mostTd, ...LINE_COLS.filter(lc => isColVisible(lc.key)).map((lc, i, arr) => {
               const reg = getLine(lines, row.id, "", lc.line);
               const base = { produtoId: row.id, cor: "", line: lc.line, reg, canEdit: canEditLine, onErro: (m: string) => showError(m) };
               let cel: React.ReactNode;

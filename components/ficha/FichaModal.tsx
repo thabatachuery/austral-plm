@@ -18,6 +18,9 @@ import FichaPDF from "./FichaPDF";
 import LineFaixaFicha from "@/components/line/LineFaixaFicha";
 import { useLines, recarregarLinesDoProduto } from "@/lib/line-store";
 import { coresCanceladas as coresCanceladasLine } from "@/lib/line";
+import { useMostruarios, recarregarMostDoProduto } from "@/lib/mostruario-store";
+import { mostruarioDaFicha } from "@/lib/mostruario";
+import { MostruarioFichaBox } from "@/components/mostruario/MostruarioUI";
 import { pdfEmImagens } from "@/lib/pdf-paginas";
 
 // Status em que qualquer alteração de cor/tecido/aviamento dispara o popup de alerta.
@@ -40,6 +43,9 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   const lines = useLines();
   useEffect(() => { if (row?.id) recarregarLinesDoProduto(row.id).catch(() => {}); }, [row?.id]);
   const canceladasLine = useMemo(() => (row?.id ? coresCanceladasLine(lines, row.id) : []), [lines, row?.id]);
+  // Mostruário por cor (pedir x usar antigo): quadro em destaque e PDF.
+  const mostMapa = useMostruarios();
+  useEffect(() => { if (row?.id) recarregarMostDoProduto(row.id).catch(() => {}); }, [row?.id]);
   const [img, setImg] = useState<string | null>(null);
   const [imgModelo, setImgModelo] = useState<string | null>(null);
   const [imgModoMedir, setImgModoMedir] = useState<string | null>(null);
@@ -929,11 +935,15 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   const gradBase = tabBase || tabTamanhos[Math.floor(tabTamanhos.length / 2)] || "";
   const valorGrad = (g: any, t: string) => valorNoTamanho(g, t, tabTamanhos);
 
+  // Mostruário (total da ref + cada cor) para o PDF; clássico = temporada aberta.
+  const mostTemporada = isClassic ? selectedColecao : null;
+  const mostruarioPDF = mostruarioDaFicha(mostMapa, row?.id, mostTemporada, tec[0]?.cores || [], canceladasLine);
+
   // Print mode — render only the PDF component
   if (showPrint) {
     return (
       <div className="print-overlay">
-        <FichaPDF row={row} tec={tec} avi={avi} pil={pil} pts={tEsp ? ptsEsp : pts} grad={tEsp ? gradEsp : grad} pv={pv} an={an} img={img} imgModelo={imgModelo} imgModoMedir={imgModoMedir} imgFrente={imgFrente || fotoTeceo?.frente || null} imgCostas={imgCostas || fotoTeceo?.costas || null} hasEstamparia={hasEstamparia} estamparia={estamparia} pantones={{ ...varCodigos, porTecido: tec.map((t: any, i: number) => i === 0 ? {} : (t.pantones || {})) }} tingimento={varTingimento} obs={obs} statusLib={statusLib} estagio={estagio} tecCad={tecCad} tabelaEspecial={tEsp} sections={exportSections} ncm={ncm} peso={peso} vcCompras={vcCompras} provaInfo={provaInfo} gradTamanhos={gradTamanhos} gradBase={gradBase} tabTamanhos={tabTamanhos} importado={importado} fichasTecido={fichasTecido} temporada={isClassic ? selectedColecao : null} coresCanceladas={canceladasLine} />
+        <FichaPDF row={row} tec={tec} avi={avi} pil={pil} pts={tEsp ? ptsEsp : pts} grad={tEsp ? gradEsp : grad} pv={pv} an={an} img={img} imgModelo={imgModelo} imgModoMedir={imgModoMedir} imgFrente={imgFrente || fotoTeceo?.frente || null} imgCostas={imgCostas || fotoTeceo?.costas || null} hasEstamparia={hasEstamparia} estamparia={estamparia} pantones={{ ...varCodigos, porTecido: tec.map((t: any, i: number) => i === 0 ? {} : (t.pantones || {})) }} tingimento={varTingimento} obs={obs} statusLib={statusLib} estagio={estagio} tecCad={tecCad} tabelaEspecial={tEsp} sections={exportSections} ncm={ncm} peso={peso} vcCompras={vcCompras} provaInfo={provaInfo} gradTamanhos={gradTamanhos} gradBase={gradBase} tabTamanhos={tabTamanhos} importado={importado} fichasTecido={fichasTecido} temporada={isClassic ? selectedColecao : null} coresCanceladas={canceladasLine} mostruario={mostruarioPDF} />
       </div>
     );
   }
@@ -1258,6 +1268,13 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
                 </label>
               )}
             </div>
+          )}
+
+          {/* Mostruário por cor: pedir x usar antigo, com o total da referência.
+              Grava direto (produto_mostruario) — o mesmo das Variantes e do
+              Desenvolvimento. */}
+          {row?.id && (
+            <MostruarioFichaBox produtoId={row.id} temporada={mostTemporada} cores={tec[0]?.cores || []} canceladas={canceladasLine} mapa={mostMapa} podeEditar={!somenteLeitura} />
           )}
 
           {/* Observações em destaque: mesmo amarelo + texto vermelho do PDF */}

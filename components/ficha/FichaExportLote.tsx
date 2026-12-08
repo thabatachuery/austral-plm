@@ -4,6 +4,8 @@ import FichaPDF from "@/components/ficha/FichaPDF";
 import { carregarFichaParaPDF } from "@/lib/ficha-export";
 import { carregarLines, getMapaLines } from "@/lib/line-store";
 import { coresCanceladas } from "@/lib/line";
+import { carregarMostruarios, getMapaMostruarios } from "@/lib/mostruario-store";
+import { mostruarioDaFicha } from "@/lib/mostruario";
 
 type Props = {
   rows: any[];
@@ -51,7 +53,7 @@ export default function FichaExportLote({ rows, sections, onDone }: Props) {
       const out: any[] = [];
       const falhas: string[] = [];
       // Cores canceladas no LINE também ficam fora do PDF no lote.
-      await carregarLines(true);
+      await Promise.all([carregarLines(true), carregarMostruarios(true)]);
       for (const row of rows) {
         if (cancelado.current) return;
         try { out.push(await carregarFichaParaPDF(row)); }
@@ -117,7 +119,8 @@ export default function FichaExportLote({ rows, sections, onDone }: Props) {
           .printing-pdf é que esconde o resto da tela. */}
       {emImpressao && (
         <div className="print-overlay" ref={overlayRef}>
-          <FichaPDF {...(fichas[idx] as any)} sections={sections} coresCanceladas={coresCanceladas(getMapaLines(), fichas[idx].row?.id)} />
+          <FichaPDF {...(fichas[idx] as any)} sections={sections} coresCanceladas={coresCanceladas(getMapaLines(), fichas[idx].row?.id)}
+            mostruario={mostruarioDaFicha(getMapaMostruarios(), fichas[idx].row?.id, fichas[idx].mostTemporada, fichas[idx].tec?.[0]?.cores || [], coresCanceladas(getMapaLines(), fichas[idx].row?.id))} />
         </div>
       )}
 

@@ -21,9 +21,15 @@ import { adicionarCorNaFicha, fetchCadastros, criarAlerta, fetchPantonesVariante
 import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
 import { useLines, mudarStatusLine, gravarLine } from "@/lib/line-store";
 import { getLine, planoObs, LINE_OPCOES, type LineNum } from "@/lib/line";
+import { useMostruarios, gravarMostruario } from "@/lib/mostruario-store";
+import { getMost, MOST_ROTULO, type MostAcao } from "@/lib/mostruario";
+import { MostToggle } from "@/components/mostruario/MostruarioUI";
 
 // Colunas ESTILO
-const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"_pantone",label:"Cód. forn. / Pantone",w:170},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200}];
+const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"_pantone",label:"Cód. forn. / Pantone",w:170},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"_most",label:"Mostruário",w:200},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200}];
+// Mostruário da cor: pedir x usar antigo (lib/mostruario.ts). O valor da
+// linha (_most) é o rótulo, para filtrar, ordenar e exportar.
+const MOST_POR_ROTULO: Record<string, MostAcao> = { [MOST_ROTULO.PEDIR]: "PEDIR", [MOST_ROTULO.ANTIGO]: "ANTIGO" };
 // Colunas COMPRAS
 const VC_COMPRAS=[
   {key:"_ficha",        label:"Ficha",           w:70 },
@@ -40,6 +46,7 @@ const VC_COMPRAS=[
   {key:"data_entrega2", label:"Entrega 2",       w:115, colType:"date"  },
   {key:"status_compras",label:"Status Compras",  w:215},
   {key:"status",        label:"Status",          w:180},
+  {key:"_most",         label:"Mostruário",      w:190},
   {key:"fornecedor",    label:"Fornecedor",      w:140},
   {key:"grupo",         label:"Grupo",           w:120},
 ];
@@ -50,12 +57,12 @@ const COMPRA_FIELDS = new Set(["qtd_compra1","pedido1","data_entrega1","qtd_comp
 // Estilo: os mesmos filtros do Desenvolvimento, mais Cor, Coleção e os LINEs.
 const FC_DEV = COLUMNS.filter(c => (c.type === "select" && c.cad && c.key !== "colecao") || c.key === "forn_tecido");
 // Coleção fica na barra de botões do topo, como no Desenvolvimento.
-const FK=["cor",...FC_DEV.map(c=>c.key),"line1_status","_conf_line1","line2_status","_conf_line2"];
+const FK=["cor",...FC_DEV.map(c=>c.key),"_most","line1_status","_conf_line1","line2_status","_conf_line2"];
 // Onde o LINE foi conferido: na própria cor, ou só na referência (Desenvolvimento)
 // — aí a cor herda o status e aparece com contorno tracejado.
 const CONF_VARIANTE="Na variante", CONF_DEV="Só no desenvolvimento", CONF_NAO="Não conferido";
-const FK_COMPRAS=["grupo","status","status_compras","fornecedor","cor"];
-const FL:Record<string,string>={...Object.fromEntries(FC_DEV.map(c=>[c.key,c.label])),status:"Status",status_compras:"Status Compras",cor:"Cor",colecao:"Coleção",line1_status:"LINE 1",line2_status:"LINE 2",_conf_line1:"LINE 1 conferido em",_conf_line2:"LINE 2 conferido em"};
+const FK_COMPRAS=["grupo","status","status_compras","_most","fornecedor","cor"];
+const FL:Record<string,string>={...Object.fromEntries(FC_DEV.map(c=>[c.key,c.label])),status:"Status",status_compras:"Status Compras",cor:"Cor",colecao:"Coleção",_most:"Mostruário",line1_status:"LINE 1",line2_status:"LINE 2",_conf_line1:"LINE 1 conferido em",_conf_line2:"LINE 2 conferido em"};
 const SP:Record<string,string>={"MOSTRUÁRIO LIBERADO":"pill-green","PRODUÇÃO LIBERADA":"pill-blue","DESENVOLVIMENTO":"pill-orange","REPILOTANDO PRODUÇÃO":"pill-orange","CANCELADO":"pill-red"};
 const SC_STYLE:Record<string,{bg:string;color:string}>={
   "PEDIDO MOST. COLOCADO":     {bg:"#FDEBDD",  color:"#8A3A08"},
@@ -85,8 +92,8 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   const colunas = useColunas(`plm_cols_variantes_${compras ? "compras" : "estilo"}`, [...COLS_TODAS.map(c => ({ key: c.key, label: c.label })), ...LINE_COLS.map(c => ({ key: c.key, label: c.label }))], ["_ficha", "ref", "cor"]);
   const COLS = COLS_TODAS.filter(c => colunas.visivel(c.key));
   const LINES_VIS = LINE_COLS.filter(c => colunas.visivel(c.key));
-  // As colunas LINE vêm depois do Status; com ele oculto, depois da Cor.
-  const ancoraLine = COLS.some(c => c.key === "status") ? "status" : "cor";
+  // As colunas LINE vêm depois do Status e do Mostruário; com eles ocultos, depois da Cor.
+  const ancoraLine = COLS.some(c => c.key === "_most") ? "_most" : COLS.some(c => c.key === "status") ? "status" : "cor";
 
   // ── Compra data: fetched per-variant, stored locally ──────────────────
   // vcMap: Record<"produtoId:cor", {qtd_compra1, pedido1, data_entrega1, qtd_compra2, pedido2, data_entrega2}>
@@ -138,6 +145,14 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   const perms: Record<string, boolean> = user?.app_metadata?.permissions || {};
   const lines = useLines();
   const canEditLine = !readOnly && !compras && (isAdmin || perms["line"] === true);
+  // Mostruário por cor: mesma permissão do "Piloto / mostr." do Desenvolvimento.
+  const mostMapa = useMostruarios();
+  const canEditMost = !readOnly && !compras && (isAdmin || perms["piloto_most"] === true);
+  const marcarMost = async (r: any, acao: MostAcao | null): Promise<string | null> => {
+    if (r.cor === "—") return "referência sem cor";
+    const e = await gravarMostruario([{ produtoId: r.id, temporada: r._temporada || "", cor: r.cor }], acao, nomeUsuario(user));
+    return e;
+  };
   const podeAddCor = !readOnly && !compras;
   const [corOpts, setCorOpts] = useState<string[]>([]);
   const [addCor, setAddCor] = useState<{ row: any; cor: string; busca: string; salvando: boolean } | null>(null);
@@ -305,7 +320,8 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     // LINE da cor; sem LINE próprio, a cor segue o da referência (é esse o
     // valor que filtra e ordena).
     return o.map(r => {
-      const x: any = { ...r, _pantone: pantoneDe(r)?.p.valor || "" };
+      const ac = r.cor !== "—" ? getMost(mostMapa, r.id, r._temporada || "", r.cor) : null;
+      const x: any = { ...r, _pantone: pantoneDe(r)?.p.valor || "", _most: ac ? MOST_ROTULO[ac] : "" };
       ([1, 2] as LineNum[]).forEach(n => {
         const proprio = r.cor !== "—" ? getLine(lines, r.id, r.cor, n) : undefined;
         const daRef = getLine(lines, r.id, "", n);
@@ -317,7 +333,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       return x;
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, variantes, variantesPorColecao, temporadasPorRef, vcMap, lines, pantMap]);
+  }, [rows, variantes, variantesPorColecao, temporadasPorRef, vcMap, lines, pantMap, mostMapa]);
 
   const colecoesVar = useMemo(() => Array.from(new Set(vr.map((r: any) => r.colecao).filter(Boolean))).sort((a: any, b: any) => String(b).localeCompare(String(a), "pt-BR", { numeric: true })) as string[], [vr]);
   // Compra x Variante: cor cancelada no LINE não se compra. Vale o LINE mais
@@ -343,7 +359,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     return r;
   }, [vr, fl, q, sort, colecoesAtivas, compras]);
 
-  const uv = (k: string): string[] => k.startsWith("_conf_line") ? [CONF_VARIANTE, CONF_DEV, CONF_NAO] : k.startsWith("line") ? [...LINE_OPCOES, VAZIO] : Array.from(new Set(vr.map(r => r[k]).filter((v: any) => v && v !== "—"))).sort();
+  const uv = (k: string): string[] => k === "_most" ? [MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO, VAZIO] : k.startsWith("_conf_line") ? [CONF_VARIANTE, CONF_DEV, CONF_NAO] : k.startsWith("line") ? [...LINE_OPCOES, VAZIO] : Array.from(new Set(vr.map(r => r[k]).filter((v: any) => v && v !== "—"))).sort();
   const sf2 = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
 
   // Alterar em massa: marca as cores e grava o mesmo pedido/qtd/entrega em todas.
@@ -358,6 +374,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     ? (COLS_TODAS as any[]).filter(c => c.colType).map(c => ({ key: c.key, label: c.label, type: c.colType }))
     : [
         { key: "_pantone", label: "Cód. forn. / Pantone", type: "text" as const },
+        ...(canEditMost ? [{ key: "_most", label: "Mostruário", type: "select" as const, options: [MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO] }] : []),
         ...(canEditLine ? LINE_COLS.map(lc => ({ key: lc.key, label: lc.label, type: (lc.campo === "status" ? "select" : lc.campo === "data" ? "date" : "text") as BulkField["type"], options: lc.campo === "status" ? [...LINE_OPCOES] : undefined })) : []),
       ];
   // Grava um campo de UMA variante (Estilo), pelo mesmo caminho da célula.
@@ -371,6 +388,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       if (!err) setPantMap(m => ({ ...m, [achado.chave]: { ...achado.p, valor: novo } }));
       return err;
     }
+    if (key === "_most") return marcarMost(r, MOST_POR_ROTULO[String(valor ?? "")] || null);
     const m = key.match(/^line([12])_(status|data|obs)$/);
     if (!m) return "coluna desconhecida";
     const n = Number(m[1]) as LineNum;
@@ -492,6 +510,14 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
             ?<div style={{display:"flex",gap:4}}><button onClick={()=>onOpenFicha(r)} className="apple-btn-secondary text-[12px] py-1 px-3">Abrir</button>{podeAddCor&&<button onClick={()=>setAddCor({row:r,cor:"",busca:"",salvando:false})} title={`Adicionar cor em ${r.ref}${r._temporada?` (${r._temporada})`:""} sem abrir a ficha`} className="apple-btn-secondary text-[12px] py-1 px-2 whitespace-nowrap">+ Cor</button>}</div>
           :c.key==="status"&&r.status
             ?<StatusPill status={r.status} />
+          :c.key==="_most"
+            ?(r.cor==="—"
+              ?<span className="text-[var(--label-quaternary)] text-[13px] px-2.5">—</span>
+              :canEditMost
+                ?<div className="px-1 py-0.5"><MostToggle valor={MOST_POR_ROTULO[r._most]||null} pequeno onChange={async v=>{const e=await marcarMost(r,v);if(e)showError(`Mostruário: ${e}`);}}/></div>
+                :r._most
+                  ?<div className="px-1 py-0.5"><MostToggle valor={MOST_POR_ROTULO[r._most]} pequeno disabled onChange={()=>{}}/></div>
+                  :<span className="text-[var(--label-quaternary)] text-[13px] px-2.5">—</span>)
           :c.key==="status_compras"
             ?(() => { const s=r.status_compras||""; const st=SC_STYLE[s]; return s?<span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap" style={st?{background:st.bg,color:st.color}:{background:"var(--bg-secondary)",color:"var(--label-tertiary)"}}>{s}</span>:<span className="text-[var(--label-quaternary)] text-[13px] px-2.5">—</span>; })()
           :c.key==="_pantone"

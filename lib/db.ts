@@ -456,6 +456,31 @@ export async function upsertLine(produtoId: number, cor: string, line: number, p
   return null;
 }
 
+// ══ Mostruário por cor: pedir x usar antigo (migration 048) ══
+// temporada "" = referência normal; preenchida = ficha do clássico naquela temporada.
+export async function fetchMostruarios(produtoId?: number): Promise<Record<string, any>> {
+  const data = produtoId != null
+    ? ((await sb().from("produto_mostruario").select("*").eq("produto_id", produtoId)).data || [])
+    : await selectAll((de, ate) => sb().from("produto_mostruario").select("*").range(de, ate), "fetchMostruarios");
+  const map: Record<string, any> = {};
+  data.forEach((r: any) => { map[`${r.produto_id}|${r.temporada || ""}|${r.cor}`] = r; });
+  return map;
+}
+
+export async function upsertMostruarios(regs: { produto_id: number; temporada: string; cor: string; acao: string | null; atualizado_por: string | null }[]): Promise<string | null> {
+  if (!regs.length) return null;
+  const agora = new Date().toISOString();
+  const { error } = await sb()
+    .from("produto_mostruario")
+    .upsert(regs.map(r => ({ ...r, temporada: r.temporada || "", atualizado_em: agora })), { onConflict: "produto_id,temporada,cor" });
+  if (error) {
+    console.error("upsertMostruarios:", { regs, error });
+    if (/produto_mostruario/.test(error.message || "") && /does not exist|schema cache/i.test(error.message || "")) return "Falta rodar a migration 048 (mostruário por cor) no Supabase.";
+    return error.message || "Erro ao salvar";
+  }
+  return null;
+}
+
 // Pedidos de produção da lista de Variantes, por ref (para os laudos de
 // pré-produção). produtoId restringe a uma referência.
 export async function fetchPedidosProducao(produtoId?: number): Promise<Record<number, PedidoListaPP[]>> {
