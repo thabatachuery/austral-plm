@@ -26,10 +26,12 @@ import { getMost, resumoMostruario, MOST_RESUMO, MOST_TOM, type MostResumoTipo }
 const FILTRO_REPIL = "_repil", FILTRO_MOST = "_most";
 const REPIL_OPC = ["Repilotando piloto", "Repilotando produção", "Recebida — aguardando prova", "Repilotagem atrasada", "Já teve repilotagem", "Nunca repilotou"];
 const MOST_SEM_DEF = "Sem definir (pedir / antigo)";
-const MOST_OPC = [MOST_RESUMO.PEDIR, MOST_RESUMO.ANTIGO, MOST_RESUMO.PARCIAL, MOST_SEM_DEF];
+const SIT_OPC = ["Ref. entregue", "Ref. pendente cor", "Ref. mostruário pendente"];
+const SIT_DE_OPC: Record<string, string> = { "Ref. entregue": "ENTREGUE", "Ref. pendente cor": "PEND_COR", "Ref. mostruário pendente": "PENDENTE" };
+const MOST_OPC = [MOST_RESUMO.PEDIR, MOST_RESUMO.ANTIGO, MOST_RESUMO.PARCIAL, MOST_SEM_DEF, ...SIT_OPC];
 const FILTRO_ROTULO: Record<string, string> = { [FILTRO_REPIL]: "Repilotagem", [FILTRO_MOST]: "Mostruário" };
 // Mostruário da ref (pedir x usar antigo, por cor — o mesmo da ficha e das Variantes).
-type MostInfo = { tipo: MostResumoTipo | null; rotulo: string; pedir: string[]; sem: number; total: number };
+type MostInfo = { tipo: MostResumoTipo | null; rotulo: string; pedir: string[]; sem: number; total: number; acoes: { cor: string; acao: "PEDIR" | "ANTIGO" | null }[] };
 
 // Mesmos filtros do Desenvolvimento (selects de cadastro, menos coleção — que
 // vira o seletor de pílulas — e forn. tecido).
@@ -167,7 +169,7 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     const cores = coresDe(ref).filter(c => c && !corCancelada(linesMapa, row.id, c, temporada));
     const acoes = cores.map(c => getMost(mostMapa, row.id, temporada, c));
     const r = resumoMostruario(acoes);
-    return { tipo: r.tipo, rotulo: r.tipo && !r.sem ? r.texto : MOST_SEM_DEF, pedir: cores.filter((_, i) => acoes[i] === "PEDIR"), sem: r.sem, total: r.total };
+    return { tipo: r.tipo, rotulo: r.tipo && !r.sem ? r.texto : MOST_SEM_DEF, pedir: cores.filter((_, i) => acoes[i] === "PEDIR"), sem: r.sem, total: r.total, acoes: cores.map((cor, i) => ({ cor, acao: acoes[i] })) };
   };
   const casaRepil = (op: string, e: FluxoEstado): boolean => {
     const ab = repilAberta(e);
@@ -187,7 +189,11 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     return filtradosBase.filter((x: any) => {
       const ref = String(x.ref).trim();
       if (vr.length && !vr.some(o => casaRepil(o, estadoDe(ref)))) return false;
-      if (vm.length && !vm.includes(mostInfoDe(x).rotulo)) return false;
+      if (vm.length) {
+        const mi = mostInfoDe(x);
+        const sit = situacaoMost(mi, estadoDe(ref), hoje).ref;
+        if (!vm.some(o => SIT_DE_OPC[o] ? SIT_DE_OPC[o] === sit : o === mi.rotulo)) return false;
+      }
       return true;
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -215,6 +221,8 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
     ativos.forEach((x: any) => { m[String(x.ref).trim()] = String(x.status || "").toUpperCase(); });
     return m;
   }, [ativos]);
+  const rowPorRef = useMemo(() => { const m: Record<string, any> = {}; ativos.forEach((x: any) => { m[String(x.ref).trim()] = x; }); return m; }, [ativos]);
+  const sitRef = (e: FluxoEstado, ref: string) => rowPorRef[ref] ? situacaoMost(mostInfoDe(rowPorRef[ref]), e, hoje).ref : null;
   const comStatus = (s: string): Teste => (_e, ref) => statusPorRef[ref] === s;
   const RESUMO: { grupo: string; cor: string; itens: { key: string; label: string; test: Teste }[] }[] = [
     { grupo: "Status do desenvolvimento", cor: "#475569", itens: [
@@ -238,6 +246,9 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
       { key: "ag_most",    label: "Aguardando mostruário",           test: entre(8, 8) },
       { key: "most_ent",   label: "Mostruário entregue",             test: entre(9, 9) },
       { key: "cores_pend", label: "Com cores ainda não entregues",   test: (e, ref) => e.etapa >= 9 && !!e.meta.coresEntregues && e.meta.coresEntregues.length < coresDe(ref).length },
+      { key: "most_r_ent",  label: "Ref. entregue (ou usa antigo)",  test: (e, ref) => sitRef(e, ref) === "ENTREGUE" },
+      { key: "most_r_cor",  label: "Ref. pendente cor",              test: (e, ref) => sitRef(e, ref) === "PEND_COR" },
+      { key: "most_r_pend", label: "Ref. mostruário pendente",       test: (e, ref) => sitRef(e, ref) === "PENDENTE" },
     ]},
     { grupo: "Produção", cor: FASES[2].cor, itens: [
       { key: "prova_prod", label: "Prova de produção",               test: entre(10, 10) },
@@ -1300,65 +1311,98 @@ function PainelRepil({ refs, estadoDe, statusPorRef, hoje, onDetalhe }: {
 }
 
 /* ── Mostruário por fornecedor / grupo ──
-   Igual ao "Piloto por…", mas olhando o pedir x usar antigo de cada cor:
-   ref com todas as cores "usar antigo" não espera entrega (Usa antigo).
-   Entregue = card em 09 (mostruário entregue) ou depois; Aguardando = 08
-   (pedido emitido), atrasado = previsão do mostruário vencida; Sem pedido =
-   ainda antes da 08. Parcial = só algumas cores pedem mostruário. */
-type LinhaMost = { g: string; total: number; entregue: number; aguardando: number; atrasado: number; semPedido: number; antigo: number; parcial: number; semDef: number };
+   Olha cada cor (SKU) com o pedir x usar antigo:
+   SKU: usa mostruário/produção antiga · entregue (card em 09+ e a cor entre
+   as entregues) · atrasado (não chegou e a previsão do mostruário venceu) ·
+   pendente (não chegou, ainda no prazo ou sem previsão).
+   Ref: entregue = todas as cores entregues ou usando o antigo; pendente cor =
+   parte coberta (entregue ou antigo) e parte ainda não; mostruário pendente =
+   nenhuma cor coberta. */
+export type SitMost = { ref: "ENTREGUE" | "PEND_COR" | "PENDENTE" | null; antigo: number; entregue: number; atrasado: number; pendente: number; semDef: number; total: number };
+export const SIT_REF_ROTULO = { ENTREGUE: "Ref. entregue", PEND_COR: "Ref. pendente cor", PENDENTE: "Ref. mostruário pendente" } as const;
+
+export function situacaoMost(mi: MostInfo, e: FluxoEstado, hoje: string): SitMost {
+  const s: SitMost = { ref: null, antigo: 0, entregue: 0, atrasado: 0, pendente: 0, semDef: 0, total: mi.acoes.length };
+  const entregues = e.meta.coresEntregues;
+  mi.acoes.forEach(({ cor, acao }) => {
+    if (acao === "ANTIGO") { s.antigo++; return; }
+    if (e.etapa >= 9 && (!entregues || entregues.includes(cor))) { s.entregue++; return; }
+    if (!acao) s.semDef++;
+    if (e.meta.prevMost && e.meta.prevMost < hoje) s.atrasado++; else s.pendente++;
+  });
+  const cobertas = s.antigo + s.entregue;
+  s.ref = !s.total ? null : cobertas === s.total ? "ENTREGUE" : cobertas > 0 ? "PEND_COR" : "PENDENTE";
+  return s;
+}
+
+type LinhaMost = { g: string; refs: number; refEnt: number; refCor: number; refPend: number; skus: number; antigo: number; entregue: number; atrasado: number; pendente: number; semDef: number };
+const zeroMost = (g: string): LinhaMost => ({ g, refs: 0, refEnt: 0, refCor: 0, refPend: 0, skus: 0, antigo: 0, entregue: 0, atrasado: 0, pendente: 0, semDef: 0 });
 function PainelMostruario({ titulo, rotulo, campo, vazio, refs, estadoDe, mostInfoDe, hoje, filtrado, onFiltrar }: {
   titulo: string; rotulo: string; campo: string; vazio: string; refs: any[]; estadoDe: (ref: string) => FluxoEstado;
   mostInfoDe: (row: any) => MostInfo; hoje: string; filtrado: string[]; onFiltrar: (v: string[]) => void;
 }) {
   const [aberto, setAberto] = useState(false);
   const cor = FASES[1].cor;
+  const VERDE = "#15803d", LARANJA = "#b26a00", VERMELHO = "#d70015";
   const COLS_M = [
-    { key: "total", label: "Refs" }, { key: "entregue", label: "Entregue" }, { key: "aguardando", label: "Aguardando" },
-    { key: "atrasado", label: "Atrasado" }, { key: "semPedido", label: "Sem pedido" }, { key: "antigo", label: "Usa antigo" },
-    { key: "parcial", label: "Parcial" }, { key: "semDef", label: "Sem definir" }, { key: "pct", label: "% entregue" },
+    { key: "refs",     label: "Refs",                      grupo: "ref" },
+    { key: "refEnt",   label: "Ref. entregue",             grupo: "ref", c: VERDE },
+    { key: "refCor",   label: "Ref. pendente cor",         grupo: "ref", c: LARANJA },
+    { key: "refPend",  label: "Ref. mostruário pendente",  grupo: "ref", c: cor },
+    { key: "pct",      label: "% refs entregues",          grupo: "ref" },
+    { key: "skus",     label: "SKUs",                      grupo: "sku" },
+    { key: "antigo",   label: "SKU usa most./prod. antiga", grupo: "sku", c: MOST_TOM.ANTIGO.bg },
+    { key: "entregue", label: "SKU mostruário entregue",   grupo: "sku", c: VERDE },
+    { key: "atrasado", label: "SKU mostruário atrasado",   grupo: "sku", c: VERMELHO },
+    { key: "pendente", label: "SKU mostruário pendente",   grupo: "sku", c: cor },
+    { key: "semDef",   label: "SKU sem definir pedir/antigo", grupo: "sku", c: "#8A5A00" },
   ] as const;
-  const colunas = useColunas("plm_cols_mostruario_fluxo", COLS_M.map(c => ({ key: c.key, label: c.label })));
-  const CORES: Record<string, string> = { entregue: "#15803d", aguardando: cor, atrasado: "#d70015", antigo: MOST_TOM.ANTIGO.bg, parcial: MOST_TOM.PARCIAL.bg, semDef: "#8A5A00" };
+  const colunas = useColunas("plm_cols_mostruario_fluxo_v2", COLS_M.map(c => ({ key: c.key, label: c.label })), [], ["semDef"]);
 
   const m: Record<string, LinhaMost> = {};
   refs.forEach((x: any) => {
     const g = String(x[campo] || "").trim() || vazio;
-    const e = estadoDe(String(x.ref).trim());
-    const mi = mostInfoDe(x);
-    const l = (m[g] ||= { g, total: 0, entregue: 0, aguardando: 0, atrasado: 0, semPedido: 0, antigo: 0, parcial: 0, semDef: 0 });
-    l.total++;
-    if (!mi.tipo || mi.sem) l.semDef++;
-    if (mi.tipo === "PARCIAL") l.parcial++;
-    if (mi.tipo === "ANTIGO" && !mi.sem) { l.antigo++; return; }
-    if (e.etapa >= 9) l.entregue++;
-    else if (e.etapa === 8) { l.aguardando++; if (e.meta.prevMost && e.meta.prevMost < hoje) l.atrasado++; }
-    else l.semPedido++;
+    const st = situacaoMost(mostInfoDe(x), estadoDe(String(x.ref).trim()), hoje);
+    const l = (m[g] ||= zeroMost(g));
+    if (!st.ref) return; // ref sem cor no Tec.01
+    l.refs++;
+    if (st.ref === "ENTREGUE") l.refEnt++; else if (st.ref === "PEND_COR") l.refCor++; else l.refPend++;
+    l.skus += st.total; l.antigo += st.antigo; l.entregue += st.entregue; l.atrasado += st.atrasado; l.pendente += st.pendente; l.semDef += st.semDef;
   });
-  const linhas = Object.values(m).sort((a, b) => (b.aguardando + b.semPedido) - (a.aguardando + a.semPedido) || a.g.localeCompare(b.g, "pt-BR"));
+  const linhas = Object.values(m).filter(l => l.refs).sort((a, b) => (b.refPend + b.refCor) - (a.refPend + a.refCor) || a.g.localeCompare(b.g, "pt-BR"));
   if (!linhas.length) return null;
-  const tot = linhas.reduce((s, l) => ({ ...s, total: s.total + l.total, entregue: s.entregue + l.entregue, aguardando: s.aguardando + l.aguardando, atrasado: s.atrasado + l.atrasado, semPedido: s.semPedido + l.semPedido, antigo: s.antigo + l.antigo, parcial: s.parcial + l.parcial, semDef: s.semDef + l.semDef }),
-    { g: "Total", total: 0, entregue: 0, aguardando: 0, atrasado: 0, semPedido: 0, antigo: 0, parcial: 0, semDef: 0 } as LinhaMost);
-  // % entregue sobre o que precisa de mostruário (tira os que usam o antigo).
-  const pct = (l: LinhaMost) => { const base = l.total - l.antigo; return base ? Math.round((l.entregue / base) * 100) : 100; };
+  const tot = linhas.reduce((s, l) => {
+    const n = { ...s };
+    (Object.keys(l) as (keyof LinhaMost)[]).forEach(k => { if (k !== "g") (n as any)[k] += l[k]; });
+    return n;
+  }, zeroMost("Total"));
+  const pct = (l: LinhaMost) => l.refs ? Math.round((l.refEnt / l.refs) * 100) : 0;
   const num = (n: number, c?: string) => <span className="tabnum" style={{ color: n ? c : "var(--label-quaternary)" }}>{n}</span>;
   const barra = (v: number) => (
     <div className="flex items-center gap-2">
-      <div className="h-[5px] flex-1 rounded-full bg-[var(--bg-secondary)] overflow-hidden"><div className="h-full rounded-full" style={{ width: `${v}%`, background: "#15803d" }} /></div>
+      <div className="h-[5px] flex-1 rounded-full bg-[var(--bg-secondary)] overflow-hidden"><div className="h-full rounded-full" style={{ width: `${v}%`, background: VERDE }} /></div>
       <span className="tabnum text-[11px] text-[var(--label-tertiary)] w-8 text-right">{v}%</span>
     </div>
   );
-  const cel = (l: LinhaMost, k: string) => k === "pct" ? barra(pct(l)) : k === "total" ? <span className="tabnum">{l.total}</span> : num((l as any)[k], CORES[k] || "var(--label-secondary)");
   const vis = COLS_M.filter(c => colunas.visivel(c.key));
+  const cel = (l: LinhaMost, c: typeof COLS_M[number]) => c.key === "pct" ? barra(pct(l)) : num(l[c.key], "c" in c ? c.c : "var(--label-primary)");
+  const sep = (i: number) => i > 0 && vis[i - 1].grupo !== vis[i].grupo ? { borderLeft: "2px solid var(--separator-opaque)" } : undefined;
 
   return (
     <div className="apple-card p-3 mb-4" style={{ borderTop: `3px solid ${cor}` }}>
-      <button type="button" onClick={() => setAberto(v => !v)} className="w-full flex items-center justify-between gap-2 text-left">
+      <button type="button" onClick={() => setAberto(v => !v)} className="w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-left">
         <span className="text-[11px] font-bold uppercase tracking-[0.06em]" style={{ color: cor }}>{titulo}</span>
-        <span className="text-[12px] text-[var(--label-secondary)] tabnum">
-          <b style={{ color: "#15803d" }}>{tot.entregue}</b> entregues · <b style={{ color: cor }}>{tot.aguardando}</b> aguardando
-          {tot.atrasado > 0 && <> · <b style={{ color: "#d70015" }}>{tot.atrasado}</b> atrasados</>} · {tot.semPedido} sem pedido
-          {tot.antigo > 0 && <> · <b style={{ color: MOST_TOM.ANTIGO.bg }}>{tot.antigo}</b> usam antigo</>}
-          {tot.semDef > 0 && <> · <b style={{ color: "#8A5A00" }}>{tot.semDef}</b> sem definir</>}
+        <span className="text-[12px] text-[var(--label-secondary)] tabnum flex flex-wrap items-center gap-x-1.5 justify-end">
+          <span className="font-semibold text-[var(--label-tertiary)]">Ref:</span>
+          <span><b style={{ color: VERDE }}>{tot.refEnt}</b> entregues</span>·
+          <span><b style={{ color: LARANJA }}>{tot.refCor}</b> pendente cor</span>·
+          <span><b style={{ color: cor }}>{tot.refPend}</b> mostruário pendente</span>
+          <span className="mx-1 text-[var(--separator-opaque)]">|</span>
+          <span className="font-semibold text-[var(--label-tertiary)]">SKU:</span>
+          <span><b style={{ color: MOST_TOM.ANTIGO.bg }}>{tot.antigo}</b> usa most./prod. antiga</span>·
+          <span><b style={{ color: VERDE }}>{tot.entregue}</b> entregues</span>·
+          <span><b style={{ color: VERMELHO }}>{tot.atrasado}</b> atrasados</span>·
+          <span><b style={{ color: cor }}>{tot.pendente}</b> pendentes</span>
           <span className="ml-2 text-[var(--system-blue)] font-medium">{aberto ? "Ocultar" : `Ver por ${rotulo.toLowerCase()}`}</span>
         </span>
       </button>
@@ -1370,7 +1414,7 @@ function PainelMostruario({ titulo, rotulo, campo, vazio, refs, estadoDe, mostIn
               <thead>
                 <tr className="text-[11px] text-[var(--label-tertiary)] uppercase tracking-[0.04em]">
                   <th className="text-left font-semibold py-1.5 pr-2">{rotulo}</th>
-                  {vis.map(c => <th key={c.key} className={`font-semibold px-2 ${c.key === "pct" ? "text-left pl-2 min-w-[120px]" : "text-right"}`}>{c.label}</th>)}
+                  {vis.map((c, i) => <th key={c.key} style={sep(i)} className={`font-semibold px-2 ${c.key === "pct" ? "text-left min-w-[120px]" : "text-right"}`}>{c.label}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -1383,7 +1427,7 @@ function PainelMostruario({ titulo, rotulo, campo, vazio, refs, estadoDe, mostIn
                       className={`border-t border-[var(--separator)] ${filtravel ? "cursor-pointer hover:bg-[var(--bg-secondary)]" : ""}`}
                       style={ativo ? { background: cor + "14" } : undefined}>
                       <td className="py-1.5 pr-2 font-medium text-[var(--label-primary)]">{l.g}</td>
-                      {vis.map(c => <td key={c.key} className={`px-2 ${c.key === "pct" ? "pl-2" : "text-right font-semibold"}`}>{cel(l, c.key)}</td>)}
+                      {vis.map((c, i) => <td key={c.key} style={sep(i)} className={`px-2 ${c.key === "pct" ? "" : "text-right font-semibold"}`}>{cel(l, c)}</td>)}
                     </tr>
                   );
                 })}
@@ -1391,12 +1435,15 @@ function PainelMostruario({ titulo, rotulo, campo, vazio, refs, estadoDe, mostIn
               <tfoot>
                 <tr className="border-t-2 border-[var(--separator-opaque)] font-bold">
                   <td className="py-1.5 pr-2 text-[var(--label-primary)]">Total</td>
-                  {vis.map(c => <td key={c.key} className={`px-2 ${c.key === "pct" ? "pl-2" : "text-right"}`}>{cel(tot, c.key)}</td>)}
+                  {vis.map((c, i) => <td key={c.key} style={sep(i)} className={`px-2 ${c.key === "pct" ? "" : "text-right"}`}>{cel(tot, c)}</td>)}
                 </tr>
               </tfoot>
             </table>
           </div>
-          <p className="text-[11px] text-[var(--label-tertiary)] mt-2">Entregue = mostruário entregue (etapa 09) ou depois. Aguardando = pedido emitido (08); atrasado = previsão do mostruário vencida. Sem pedido = ainda antes da 08. Usa antigo = todas as cores marcadas “usar mostruário antigo” (não entram no % entregue). Parcial = só algumas cores pedem. Sem definir = cor sem marcar pedir/antigo. Clique numa linha para filtrar o quadro.</p>
+          <p className="text-[11px] text-[var(--label-tertiary)] mt-2">
+            <b>Ref.</b> entregue = todas as cores entregues ou usando mostruário/produção antiga · pendente cor = parte das cores entregue (ou usando o antigo) e parte ainda não · mostruário pendente = nenhuma cor entregue nem usando o antigo.
+            {" "}<b>SKU</b> (cada cor): entregue = mostruário entregue (etapa 09) com a cor marcada · atrasado = não chegou e a previsão do mostruário venceu · pendente = não chegou e ainda está no prazo (ou sem previsão). Cor sem marcar pedir/antigo conta como pendente. Cores canceladas no LINE não entram. Clique numa linha para filtrar o quadro.
+          </p>
         </div>
       )}
     </div>
