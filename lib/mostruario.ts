@@ -23,8 +23,8 @@ export const MOST_RESUMO: Record<MostResumoTipo, string> = {
 };
 // Cores sólidas e fortes: é aviso que precisa ser visto (tela e papel).
 export const MOST_TOM: Record<MostResumoTipo, { bg: string; color: string; claro: string }> = {
-  PEDIR:   { bg: "#C2410C", color: "#FFFFFF", claro: "#FFEDD5" },
-  ANTIGO:  { bg: "#3655EA", color: "#FFFFFF", claro: "#E0E7FF" },
+  PEDIR:   { bg: "#3655EA", color: "#FFFFFF", claro: "#E0E7FF" },
+  ANTIGO:  { bg: "#F2600C", color: "#FFFFFF", claro: "#FFE8D6" },
   PARCIAL: { bg: "#7C2EAA", color: "#FFFFFF", claro: "#F3E8FF" },
 };
 
