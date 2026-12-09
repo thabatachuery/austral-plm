@@ -88,12 +88,12 @@ type Props={
 
 export default function VariantesTable({rows, variantes, variantesPorColecao={}, temporadasPorRef={}, onOpenFicha, readOnly=false, compras=false, setRows, canEditOrders=false, onVariantesMudaram}:Props){
   const COLS_TODAS = compras ? VC_COMPRAS : VC;
-  // Menu "Colunas": Ficha, Referência e Cor sempre visíveis.
-  const colunas = useColunas(`plm_cols_variantes_${compras ? "compras" : "estilo"}`, [...COLS_TODAS.map(c => ({ key: c.key, label: c.label })), ...LINE_COLS.map(c => ({ key: c.key, label: c.label }))], ["_ficha", "ref", "cor"]);
+  // Menu "Colunas": todas podem ser ocultadas, inclusive Ficha, Referência e Cor.
+  const colunas = useColunas(`plm_cols_variantes_${compras ? "compras" : "estilo"}`, [...COLS_TODAS.map(c => ({ key: c.key, label: c.label })), ...LINE_COLS.map(c => ({ key: c.key, label: c.label }))]);
   const COLS = COLS_TODAS.filter(c => colunas.visivel(c.key));
   const LINES_VIS = LINE_COLS.filter(c => colunas.visivel(c.key));
-  // As colunas LINE vêm depois do Status e do Mostruário; com eles ocultos, depois da Cor.
-  const ancoraLine = COLS.some(c => c.key === "_most") ? "_most" : COLS.some(c => c.key === "status") ? "status" : "cor";
+  // As colunas LINE vêm depois do Status e do Mostruário; com eles ocultos, depois da Cor (ou da última visível).
+  const ancoraLine = COLS.some(c => c.key === "_most") ? "_most" : COLS.some(c => c.key === "status") ? "status" : COLS.some(c => c.key === "cor") ? "cor" : (COLS[COLS.length - 1]?.key ?? "cor");
 
   // ── Compra data: fetched per-variant, stored locally ──────────────────
   // vcMap: Record<"produtoId:cor", {qtd_compra1, pedido1, data_entrega1, qtd_compra2, pedido2, data_entrega2}>
