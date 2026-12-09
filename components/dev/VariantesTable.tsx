@@ -17,7 +17,7 @@ import { casaFiltro, VAZIO } from "@/lib/filtros-preco";
 import { useAuth } from "@/lib/auth-context";
 import { nomeUsuario } from "@/lib/utils";
 import { STATUS_ESTILO } from "@/lib/constants";
-import { adicionarCorNaFicha, fetchCadastros, criarAlerta, fetchPantonesVariantes, salvarPantoneVariante, type PantoneVariante } from "@/lib/db";
+import { adicionarCorNaFicha, fetchNcmPorFicha, fetchCadastros, criarAlerta, fetchPantonesVariantes, salvarPantoneVariante, type PantoneVariante } from "@/lib/db";
 import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
 import { useLines, mudarStatusLine, gravarLine } from "@/lib/line-store";
 import { getLine, planoObs, LINE_OPCOES, type LineNum } from "@/lib/line";
@@ -26,7 +26,7 @@ import { getMost, MOST_ROTULO, type MostAcao } from "@/lib/mostruario";
 import { MostToggle } from "@/components/mostruario/MostruarioUI";
 
 // Colunas ESTILO
-const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"_pantone",label:"Cód. forn. / Pantone",w:170},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"_most",label:"Mostruário",w:200},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200}];
+const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"_pantone",label:"Cód. forn. / Pantone",w:170},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"_most",label:"Mostruário",w:200},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200},{key:"grade",label:"Grade",w:110},{key:"linha",label:"Linha",w:120},{key:"categoria",label:"Categoria",w:140},{key:"subcategoria",label:"Subcategoria",w:140},{key:"_ncm",label:"NCM",w:120}];
 // Mostruário da cor: pedir x usar antigo (lib/mostruario.ts). O valor da
 // linha (_most) é o rótulo, para filtrar, ordenar e exportar.
 const MOST_POR_ROTULO: Record<string, MostAcao> = { [MOST_ROTULO.PEDIR]: "PEDIR", [MOST_ROTULO.ANTIGO]: "ANTIGO" };
@@ -115,9 +115,11 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   // ── Cód. fornecedor / Pantone: o mesmo campo PANTONE / CÓDIGO do Tec.01 na
   // ficha. Lê e grava lá, então ficha, lista e PDF mostram sempre o mesmo.
   const [pantMap, setPantMap] = useState<Record<string, PantoneVariante>>({});
+  const [ncmMap, setNcmMap] = useState<Record<string, string>>({});
   useEffect(() => {
     let vivo = true;
     fetchPantonesVariantes().then(m => { if (vivo) setPantMap(m); }).catch(e => console.error("pantones:", e));
+    fetchNcmPorFicha().then(m => { if (vivo) setNcmMap(m); }).catch(e => console.error("ncm:", e));
     return () => { vivo = false; };
   }, [variantes, variantesPorColecao]);
   const pantoneDe = (r: any): { chave: string; p: PantoneVariante } | null => {
@@ -321,7 +323,10 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     // valor que filtra e ordena).
     return o.map(r => {
       const ac = r.cor !== "—" ? getMost(mostMapa, r.id, r._temporada || "", r.cor) : null;
-      const x: any = { ...r, _pantone: pantoneDe(r)?.p.valor || "", _most: ac ? MOST_ROTULO[ac] : "" };
+      // NCM da ficha da temporada da linha; sem ele, o de qualquer ficha da ref.
+      const ncm = ncmMap[`${r.ref}|${r._temporada || ""}`] || ncmMap[`${r.ref}|${r.colecao || ""}`] || ncmMap[`${r.ref}|`]
+        || Object.entries(ncmMap).find(([k]) => k.startsWith(`${r.ref}|`))?.[1] || "";
+      const x: any = { ...r, _pantone: pantoneDe(r)?.p.valor || "", _most: ac ? MOST_ROTULO[ac] : "", _ncm: ncm };
       ([1, 2] as LineNum[]).forEach(n => {
         const proprio = r.cor !== "—" ? getLine(lines, r.id, r.cor, n, r._temporada || "") : undefined;
         const daRef = getLine(lines, r.id, "", n, r._temporada || "");
@@ -333,7 +338,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       return x;
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, variantes, variantesPorColecao, temporadasPorRef, vcMap, lines, pantMap, mostMapa]);
+  }, [rows, variantes, variantesPorColecao, temporadasPorRef, vcMap, lines, pantMap, mostMapa, ncmMap]);
 
   const colecoesVar = useMemo(() => Array.from(new Set(vr.map((r: any) => r.colecao).filter(Boolean))).sort((a: any, b: any) => String(b).localeCompare(String(a), "pt-BR", { numeric: true })) as string[], [vr]);
   // Compra x Variante: cor cancelada no LINE não se compra. Vale o LINE mais

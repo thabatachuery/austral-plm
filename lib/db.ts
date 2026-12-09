@@ -1205,6 +1205,14 @@ export async function fetchVariantesPorColecao(): Promise<Record<string, Record<
   return result;
 }
 
+// NCM de cada ficha: chave "ref|temporada" ("" = ficha sem temporada).
+export async function fetchNcmPorFicha(): Promise<Record<string, string>> {
+  const fichas = await selectAll((de, ate) => sb().from("fichas_tecnicas").select("produto_ref, colecao, ncm").not("ncm", "is", null).neq("ncm", "").order("id").range(de, ate), "fetchNcmPorFicha");
+  const result: Record<string, string> = {};
+  fichas.forEach((f: any) => { if (f.produto_ref && f.ncm) result[`${f.produto_ref}|${f.colecao || ""}`] = String(f.ncm).trim(); });
+  return result;
+}
+
 // Temporadas em que cada ref tem ficha (clássicos: fichas_tecnicas.colecao).
 // Usado nos filtros de coleção: INVERNO 27 também traz o clássico que tem
 // ficha na temporada INVERNO 27, mesmo sem cor cadastrada ainda.
