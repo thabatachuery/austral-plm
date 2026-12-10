@@ -7,7 +7,9 @@ import { fotosParaExibir } from "@/lib/aviamento-fotos";
 import { QRCodeSVG } from "qrcode.react";
 import { custoAviamentosPorPeca } from "@/lib/etiquetas-tamanho";
 import { semCoresCanceladas } from "@/lib/line";
-import { MOST_ROTULO, MOST_TOM, type MostruarioFicha } from "@/lib/mostruario";
+import { MOST_TOM, type MostruarioFicha } from "@/lib/mostruario";
+// Etiqueta embaixo de cada cor na tabela de variantes do PDF.
+const MOST_ETIQUETA_COR = { PEDIR: "FAZER MOSTRUÁRIO", ANTIGO: "NÃO FAZER MOSTRUÁRIO" } as const;
 import { criarTradutor, rotuloProva, rotuloFotosProva, rotuloAnotacoesProva, tituloFichaEstamparia, tituloTecnicas, traduzirPontoMedida } from "@/lib/ficha-i18n";
 
 type Props = {
@@ -305,9 +307,11 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
           )}
 
           {/* ── Mostruário: pedir x usar antigo ──
-               Total da referência em destaque e a decisão de cada cor (a
-               mesma etiqueta vai embaixo da cor na tabela de variantes).
-               Cor sem marcar sai com a caixinha em branco para marcar à mão. */}
+               Total da referência e, em destaque, o que fazer:
+                 pedir   → "FAZER MOSTRUÁRIO DA(S) VARIANTE(S)" + todas as cores
+                 parcial → "FAZER APENAS MOSTRUÁRIO DA(S) VARIANTE(S)" + só as cores de pedir
+                 usar antigo     → "USAREMOS O MOSTRUÁRIO JÁ EXISTENTE", sem cor
+               Com alguma cor sem marcar, sai cor a cor com caixinha para marcar à mão. */}
           {mostruario && (() => {
             const tom = mostruario.resumo.tipo ? MOST_TOM[mostruario.resumo.tipo] : null;
             const cor = tom?.bg || navy;
@@ -318,6 +322,13 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
                   <div style={{ fontSize: "12px", fontWeight: 800, color: cor, lineHeight: 1.2, minWidth: "120px", minHeight: "15px", borderBottom: tom ? "none" : `1px solid ${navy}` }}>{mostruario.resumo.texto ? tr(mostruario.resumo.texto) : ""}</div>
                 </div>
                 <div style={{ width: "1px", alignSelf: "stretch", background: cor, flexShrink: 0 }} />
+                {tom && !mostruario.resumo.sem ? (() => {
+                  const pedir = Object.entries(mostruario.porCor).filter(([, ac]) => ac === "PEDIR").map(([c]) => c);
+                  const texto = mostruario.resumo.tipo === "ANTIGO"
+                    ? tr("USAREMOS O MOSTRUÁRIO JÁ EXISTENTE")
+                    : `${tr(`FAZER ${mostruario.resumo.tipo === "PARCIAL" ? "APENAS " : ""}MOSTRUÁRIO ${pedir.length > 1 ? "DAS VARIANTES" : "DA VARIANTE"}`)} ${pedir.join(", ")}`;
+                  return <div style={{ flex: 1, minWidth: 0, fontSize: "11px", fontWeight: 800, color: cor, background: tom.claro, borderRadius: "3px", padding: "4px 8px", lineHeight: 1.3 }}>{texto}</div>;
+                })() : (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", flex: 1, minWidth: 0 }}>
                   {Object.entries(mostruario.porCor).map(([c, ac]) => (
                     <div key={c} style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "7.5px", color: navy }}>
@@ -330,6 +341,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
                     </div>
                   ))}
                 </div>
+                )}
               </div>
             );
           })()}
@@ -348,7 +360,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
               <table style={{ ...tbl }}>
                 <thead><tr style={{ ...headRow, background: bg }}>
                   <th style={thT}>{tr("Artigo")}</th><th style={{ ...thT, width: "55px" }}>{tr("Forn.")}</th><th style={{ ...thT, width: "75px" }}>{tr("Composição")}</th><th style={{ ...thT, textAlign: "right", width: "38px" }}>{tr("Preço")}</th>
-                  {Array.from({length: numVars}, (_, i) => { const cor = tec[0]?.cores?.[i]; const pal = cor ? COR_PALETTE[cor] : null; return (<th key={i} style={{ ...thT, textAlign: "center", width: "55px" }}><div>Var {String(i + 1).padStart(2, "0")}</div>{cor && <div style={{ marginTop: compacto ? "1px" : "3px", display: "inline-block", padding: "1px 5px", borderRadius: "3px", fontSize: compacto ? "6.5px" : "7px", fontWeight: 700, background: pal?.bg || "#eee", color: pal?.text || "#333" }}>{cor}</div>}{cor && mostruario?.porCor[cor] && <div style={{ marginTop: "2px", fontSize: "5.5px", fontWeight: 800, letterSpacing: "0.04em", color: MOST_TOM[mostruario.porCor[cor]!].bg, border: `1px solid ${MOST_TOM[mostruario.porCor[cor]!].bg}`, borderRadius: "3px", padding: "0 3px", display: "inline-block", whiteSpace: "nowrap" }}>{tr(MOST_ROTULO[mostruario.porCor[cor]!])}</div>}</th>); })}
+                  {Array.from({length: numVars}, (_, i) => { const cor = tec[0]?.cores?.[i]; const pal = cor ? COR_PALETTE[cor] : null; return (<th key={i} style={{ ...thT, textAlign: "center", width: "55px" }}><div>Var {String(i + 1).padStart(2, "0")}</div>{cor && <div style={{ marginTop: compacto ? "1px" : "3px", display: "inline-block", padding: "1px 5px", borderRadius: "3px", fontSize: compacto ? "6.5px" : "7px", fontWeight: 700, background: pal?.bg || "#eee", color: pal?.text || "#333" }}>{cor}</div>}{cor && mostruario?.porCor[cor] && <div style={{ marginTop: "3px", fontSize: "6.5px", fontWeight: 900, letterSpacing: "0.03em", color: "#FFFFFF", background: MOST_TOM[mostruario.porCor[cor]!].bg, borderRadius: "3px", padding: "1.5px 5px", display: "inline-block", whiteSpace: "nowrap" }}>{tr(MOST_ETIQUETA_COR[mostruario.porCor[cor]!])}</div>}</th>); })}
                 </tr></thead>
                 <tbody>{tec.map((t, i) => { const cs = t.cores || []; const pt = pantoneDoTecido(i); return (<Fragment key={i}>
                   <tr style={i % 2 ? { background: bg } : {}}>
