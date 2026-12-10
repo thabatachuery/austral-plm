@@ -119,7 +119,7 @@ export default function FichaExportLote({ rows, sections, onDone }: Props) {
           .printing-pdf é que esconde o resto da tela. */}
       {emImpressao && (
         <div className="print-overlay" ref={overlayRef}>
-          <FichaPDF {...(fichas[idx] as any)} sections={sections} coresCanceladas={coresCanceladas(getMapaLines(), fichas[idx].row?.id, temporadaChave(fichas[idx].row?.colecao, fichas[idx].mostTemporada))}
+          <FichaPDF {...(fichas[idx] as any)} temporada={fichas[idx].mostTemporada} sections={sections} coresCanceladas={coresCanceladas(getMapaLines(), fichas[idx].row?.id, temporadaChave(fichas[idx].row?.colecao, fichas[idx].mostTemporada))}
             mostruario={mostruarioDaFicha(getMapaMostruarios(), fichas[idx].row?.id, temporadaChave(fichas[idx].row?.colecao, fichas[idx].mostTemporada), fichas[idx].tec?.[0]?.cores || [], coresCanceladas(getMapaLines(), fichas[idx].row?.id, temporadaChave(fichas[idx].row?.colecao, fichas[idx].mostTemporada)))} />
         </div>
       )}

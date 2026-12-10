@@ -181,6 +181,8 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   const [selectedColecao, setSelectedColecao] = useState<string | null>(null);
   // LINE e mostruário valem para a temporada aberta (ficha da coleção = "").
   const temporadaLine = temporadaChave(row?.colecao, isClassic ? selectedColecao : null);
+  // Temporada mostrada no cabeçalho: a aberta no seletor; ref sem temporadas, a coleção.
+  const temporadaVista = (isClassic && selectedColecao) || row?.colecao || "";
   const canceladasLine = useMemo(() => (row?.id ? coresCanceladasLine(lines, row.id, temporadaLine) : []), [lines, row?.id, temporadaLine]);
   const [colecaoOpts, setColecaoOpts] = useState<string[]>([]);
   const [newColecaoMode, setNewColecaoMode] = useState(false);
@@ -1083,7 +1085,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
           <div style={{ background: fichaColor }} className={`${fichaColor === "#F0BC1F" ? "text-[#16171D]" : "text-white"} rounded-xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2`}>
             <span className="text-[13px] font-bold">{tr("FICHA TÉCNICA")}</span>
             <span className="text-[11px] font-semibold bg-white/15 px-3 py-0.5 rounded-full whitespace-nowrap">{tr((s => s.includes("REPILOTANDO") ? "REPILOTANDO PRODUÇÃO" : s.includes("PRODUÇÃO") || s.includes("PRODUCAO") ? "PRODUÇÃO" : s.includes("MOSTRUÁRIO") || s.includes("MOSTRUARIO") ? "MOSTRUÁRIO" : s.includes("CANCELADO") ? "CANCELADO" : "DESENVOLVIMENTO")((row.status || "").toUpperCase()))}</span>
-            <span className="text-[12px]"><span className="text-white/50">{tr("Coleção")}</span> <span className="font-semibold ml-1">{row.colecao}</span></span>
+            <span className="text-[12px]"><span className="text-white/50">{tr("Temporada")}</span> <span className="font-semibold ml-1">{temporadaVista}</span></span>
           </div>
 
           {/* Seletor de temporada — em toda ficha. Ref comum mostra a coleção
@@ -1604,7 +1606,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
               {tr.importado && "TECH PACK"}
             </span>
             <span className="text-[11px] font-semibold bg-white/15 px-3 py-0.5 rounded-full whitespace-nowrap">{tr((s => s.includes("REPILOTANDO") ? "REPILOTANDO PRODUÇÃO" : s.includes("PRODUÇÃO") || s.includes("PRODUCAO") ? "PRODUÇÃO" : s.includes("MOSTRUÁRIO") || s.includes("MOSTRUARIO") ? "MOSTRUÁRIO" : s.includes("CANCELADO") ? "CANCELADO" : "DESENVOLVIMENTO")((row.status || "").toUpperCase()))}</span>
-            <span className="text-[12px]"><span className="text-white/50">{tr("Coleção")}</span> <span className="font-semibold ml-1">{row.colecao}</span></span>
+            <span className="text-[12px]"><span className="text-white/50">{tr("Temporada")}</span> <span className="font-semibold ml-1">{temporadaVista}</span></span>
           </div>
 
           {/* Product info */}
@@ -1792,7 +1794,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
 
         {/* ═══ LIBERAÇÃO ═══ */}
         {tab === "liberacao" && (<div className="px-3 sm:px-6 py-4 sm:py-6 space-y-5">
-          <div style={{ background: modelagemColor }} className="text-white rounded-xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2"><span className="text-[13px] font-bold">{tr("TABELA DE MEDIDAS — LIBERAÇÃO DE")} {tr(_s.includes('PRODUÇÃO') || _s.includes('PRODUCAO') ? 'PRODUÇÃO' : _s.includes('MOSTRUÁRIO') || _s.includes('MOSTRUARIO') ? 'MOSTRUÁRIO' : 'DESENVOLVIMENTO')}</span><span className="text-[12px]"><span className="text-white/50">{tr("Coleção")}</span> <span className="font-semibold ml-1">{row.colecao}</span></span></div>
+          <div style={{ background: modelagemColor }} className="text-white rounded-xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2"><span className="text-[13px] font-bold">{tr("TABELA DE MEDIDAS — LIBERAÇÃO DE")} {tr(_s.includes('PRODUÇÃO') || _s.includes('PRODUCAO') ? 'PRODUÇÃO' : _s.includes('MOSTRUÁRIO') || _s.includes('MOSTRUARIO') ? 'MOSTRUÁRIO' : 'DESENVOLVIMENTO')}</span><span className="text-[12px]"><span className="text-white/50">{tr("Temporada")}</span> <span className="font-semibold ml-1">{temporadaVista}</span></span></div>
           <div className="apple-card"><div className="grid grid-cols-1 sm:grid-cols-2">{([["Referência", row.ref], ["Descrição", row.desc], ["Tabela base", tm], ["Tamanho", gradBase || "—"], ["Tecido", row.tecido], ["Fornecedor", row.fornecedor], ["Estilista", row.estilista], ["Grade", row.grade]] as [string, any][]).map(([l, v]) => <F key={l} l={tr(l)} v={v} />)}</div></div>
 
           {/* Foto do produto — frente e costas lado a lado */}
@@ -2220,7 +2222,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
             <div style={{ background: gradColor }} className="text-white rounded-xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[13px] font-bold tracking-[0.04em]">{tr("GRADUAÇÃO DE PRODUÇÃO")}</span>
               <span className="text-[11px] font-semibold bg-white/15 px-3 py-0.5 rounded-full">{tr(statusLib)}</span>
-              <span className="text-[12px]"><span className="text-white/60">{tr("Coleção")}</span> <span className="font-semibold ml-1">{row.colecao}</span></span>
+              <span className="text-[12px]"><span className="text-white/60">{tr("Temporada")}</span> <span className="font-semibold ml-1">{temporadaVista}</span></span>
             </div>
 
             {/* Info */}
