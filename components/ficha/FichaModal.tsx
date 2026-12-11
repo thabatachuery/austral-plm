@@ -108,6 +108,8 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   const [estagio, setEstagio] = useState("");
   const [videoProvaTarget, setVideoProvaTarget] = useState<"p1"|"p2"|"p3"|null>(null);
   const videoProvaRef = useRef<HTMLInputElement>(null);
+  // Sem capture: abre galeria/arquivos para anexar um vídeo já gravado.
+  const videoProvaArquivoRef = useRef<HTMLInputElement>(null);
   // Envio do vídeo em andamento (por prova): reduzindo no aparelho ou subindo.
   const [videoEnvio, setVideoEnvio] = useState<{ prova: "p1"|"p2"|"p3"; fase: "reduzindo"|"enviando"; p: number } | null>(null);
   // Ficha de fornecedor importado: troca os rótulos (campos, cabeçalhos de
@@ -501,6 +503,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
     if (file && videoProvaTarget) await uploadVideoProva(file, videoProvaTarget);
     setVideoProvaTarget(null);
     if (videoProvaRef.current) videoProvaRef.current.value = "";
+    if (videoProvaArquivoRef.current) videoProvaArquivoRef.current.value = "";
   };
 
   const uploadFotoProva = async (file: File, prova: "p1"|"p2"|"p3", side: "frente"|"lado"|"costas") => {
@@ -2079,10 +2082,16 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
                                 className="text-[var(--label-quaternary)] hover:text-[var(--system-red)]" title="Remover o vídeo">×</button>
                             </div>
                           ) : (
-                            <button disabled={!!videoEnvio} onClick={() => { setVideoProvaTarget(pk); setTimeout(() => videoProvaRef.current?.click(), 0); }}
-                              className="text-[11px] font-medium text-[var(--label-quaternary)] hover:text-[var(--system-blue)] border border-dashed border-[var(--separator-opaque)] hover:border-[var(--system-blue)] rounded-lg px-2.5 py-1 transition-colors">
-                              + {tr("Vídeo da prova")}
-                            </button>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button disabled={!!videoEnvio} onClick={() => { setVideoProvaTarget(pk); setTimeout(() => videoProvaRef.current?.click(), 0); }}
+                                className="text-[11px] font-medium text-[var(--label-quaternary)] hover:text-[var(--system-blue)] border border-dashed border-[var(--separator-opaque)] hover:border-[var(--system-blue)] rounded-lg px-2.5 py-1 transition-colors">
+                                🎥 {tr("Gravar vídeo")}
+                              </button>
+                              <button disabled={!!videoEnvio} onClick={() => { setVideoProvaTarget(pk); setTimeout(() => videoProvaArquivoRef.current?.click(), 0); }}
+                                className="text-[11px] font-medium text-[var(--label-quaternary)] hover:text-[var(--system-blue)] border border-dashed border-[var(--separator-opaque)] hover:border-[var(--system-blue)] rounded-lg px-2.5 py-1 transition-colors">
+                                + {tr("Escolher vídeo")}
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>
@@ -2322,6 +2331,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
             do overlay, o .click() programático borbulharia até ele e fecharia a ficha. */}
         <input ref={fotoProvaRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFotoProva} />
         <input ref={videoProvaRef} type="file" accept="video/*" capture="environment" className="hidden" onChange={handleVideoProva} />
+        <input ref={videoProvaArquivoRef} type="file" accept="video/*" className="hidden" onChange={handleVideoProva} />
       </div>
       <ConfirmDialog />
     </div>

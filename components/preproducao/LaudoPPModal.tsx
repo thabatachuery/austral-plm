@@ -7,7 +7,7 @@ import {
 } from "@/lib/db";
 import { previsaoPre, fmtBR, hojeISO, checklistItens, resultadoCheck, checklistTemIncorreto, valorCheck, obsKey, type ChecklistPP, type CheckValor } from "@/lib/preproducao";
 import { tamanhosParaExibir, valorNoTamanho, calcularDaBase, num, parseTolerancia } from "@/lib/tamanhos";
-import { uploadImage, uploadArquivo, deleteImage } from "@/lib/storage";
+import { uploadImage, uploadArquivoComProgresso, deleteImage } from "@/lib/storage";
 import { QRCodeSVG } from "qrcode.react";
 import { STATUS_PRE_PRODUCAO_OPTS, STATUS_PRE_PRODUCAO_COLORS } from "@/lib/constants";
 import { useToast } from "@/components/ui/Toast";
@@ -133,6 +133,7 @@ export default function LaudoPPModal({ row, fichaId, laudoPedidoId, coresPedido 
   const [fotoProduto, setFotoProduto] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [videoUploading, setVideoUploading] = useState(false);
+  const [videoProgresso, setVideoProgresso] = useState<{ fase: "reduzindo" | "enviando"; p: number }>({ fase: "reduzindo", p: 0 });
   const videoCameraRef = useRef<HTMLInputElement>(null);
   const videoArquivoRef = useRef<HTMLInputElement>(null);
   const [prodUploading, setProdUploading] = useState(false);
@@ -289,18 +290,22 @@ export default function LaudoPPModal({ row, fichaId, laudoPedidoId, coresPedido 
     deleteImage(antiga);
   };
 
-  // Vídeo opcional do laudo. Sobe pelo uploadArquivo (o uploadImage
-  // converteria em JPEG e quebraria o arquivo), como o vídeo da prova na ficha.
+  // Vídeo opcional do laudo. Como o vídeo da prova na ficha: reduzido no
+  // aparelho (lib/video-compress.ts) e enviado direto ao Storage com progresso
+  // (o uploadImage converteria em JPEG e quebraria o arquivo).
   const handleVideo = async (files: FileList | null) => {
     const f = files?.[0];
     if (videoCameraRef.current) videoCameraRef.current.value = "";
     if (videoArquivoRef.current) videoArquivoRef.current.value = "";
     if (!f) return;
     if (f.type && !f.type.startsWith("video/")) { alert("Escolha um arquivo de vídeo."); return; }
-    const mb = f.size / 1048576;
-    if (mb > 100 && !window.confirm(`O vídeo tem ${mb.toFixed(0)} MB. O envio pode demorar bastante. Continuar?`)) return;
     setVideoUploading(true);
-    const url = await uploadArquivo(f, `${row.ref}/laudo_pp_video`);
+    setVideoProgresso({ fase: "reduzindo", p: 0 });
+    const envio = (await import("@/lib/video-compress").then(m => m.comprimirVideo(f, p => setVideoProgresso({ fase: "reduzindo", p }))).catch(() => null)) || f;
+    const mb = envio.size / 1048576;
+    if (mb > 50) { setVideoUploading(false); alert(`O vídeo tem ${mb.toFixed(0)} MB e o limite é 50 MB. Grave um vídeo mais curto.`); return; }
+    setVideoProgresso({ fase: "enviando", p: 0 });
+    const url = await uploadArquivoComProgresso(envio, `${row.ref}/laudo_pp_video`, p => setVideoProgresso({ fase: "enviando", p }));
     if (!url) { setVideoUploading(false); alert("Não foi possível enviar o vídeo. Tente de novo."); return; }
     const err = await upsertLaudoPPPedido(laudoPedidoId, { video_url: url });
     setVideoUploading(false);
@@ -587,7 +592,12 @@ export default function LaudoPPModal({ row, fichaId, laudoPedidoId, coresPedido 
                 </div>
               </div>
               {videoUploading ? (
-                <p className="text-[12px] text-[var(--label-tertiary)]">Enviando vídeo... (pode demorar, não feche o laudo)</p>
+                <div className="flex items-center gap-2 text-[12px] text-[var(--system-blue)] font-medium">
+                  <span className="whitespace-nowrap">{videoProgresso.fase === "reduzindo" ? "Reduzindo vídeo" : "Enviando vídeo"} {Math.round(videoProgresso.p * 100)}% — não feche o laudo</span>
+                  <div className="h-1.5 w-28 rounded-full bg-[#e5e5ea] overflow-hidden">
+                    <div className="h-full bg-[var(--system-blue)] transition-all" style={{ width: `${Math.round(videoProgresso.p * 100)}%` }} />
+                  </div>
+                </div>
               ) : videoUrl ? (
                 <div className="flex items-center gap-3 flex-wrap">
                   <QRCodeSVG value={videoUrl} size={96} level="L" marginSize={1} />

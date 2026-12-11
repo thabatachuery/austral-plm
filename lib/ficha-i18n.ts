@@ -225,6 +225,8 @@ const EN: Record<string, string> = {
   "Fotos das Provas": "Fitting Photos",
   "LINK DO VÍDEO:": "VIDEO LINK:",
   "Vídeo da prova": "Fitting video",
+  "Gravar vídeo": "Record video",
+  "Escolher vídeo": "Choose video",
 
   // ── Custo ──
   "Mão de Obra": "Labour",
