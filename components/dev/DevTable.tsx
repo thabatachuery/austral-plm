@@ -283,7 +283,9 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   // (sem temporada definida, todas), menos as canceladas no LINE.
   const coresMost = (r: any, t: string | null): CorTemporada[] => {
     const porTemp = variantesPorColecao[r.ref] || {};
-    const daTemp = (x: string): CorTemporada[] => x ? (porTemp[x] || []).map(cor => ({ cor, temporada: x })) : (variantes[r.ref] || []).map(cor => ({ cor, temporada: "" }));
+    // "" = ficha da coleção do próprio produto (a mesma que as Variantes mostram);
+    // sem ela, todas as cores da ref.
+    const daTemp = (x: string): CorTemporada[] => x ? (porTemp[x] || []).map(cor => ({ cor, temporada: x })) : (porTemp[r.colecao]?.length ? porTemp[r.colecao] : (variantes[r.ref] || [])).map(cor => ({ cor, temporada: "" }));
     const classico = /cl.ssic/i.test(r.colecao || "");
     let l: CorTemporada[];
     if (t !== null) l = daTemp(t);

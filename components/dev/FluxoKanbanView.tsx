@@ -175,7 +175,10 @@ export default function FluxoKanbanView({ rows, temporadasPorRef = {}, perm, use
   const mostInfoDe = (row: any): MostInfo => {
     const ref = String(row.ref).trim();
     const temporada = temporadaDe(row);
-    const cores = coresDe(ref).filter(c => c && !corCancelada(linesMapa, row.id, c, temporada));
+    const fpc = mapa[ref]?.fichas_por_colecao || {};
+    // Temporada "" = ficha da coleção do próprio produto (a das Variantes), não todas as fichas juntas.
+    const base: string[] = !temporada && fpc[row.colecao]?.length ? fpc[row.colecao] : coresDe(ref);
+    const cores = base.filter((c: string) => c && !corCancelada(linesMapa, row.id, c, temporada));
     const acoes = cores.map(c => getMost(mostMapa, row.id, temporada, c));
     const r = resumoMostruario(acoes);
     return { tipo: r.tipo, rotulo: r.tipo && !r.sem ? r.texto : MOST_SEM_DEF, pedir: cores.filter((_, i) => acoes[i] === "PEDIR"), sem: r.sem, total: r.total, acoes: cores.map((cor, i) => ({ cor, acao: acoes[i] })) };
