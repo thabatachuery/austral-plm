@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useMemo, Fragment } from "react";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { SkeletonLoader } from "@/components/ui/SkeletonLoader";
-import { uploadImage, uploadArquivo, deleteImage } from "@/lib/storage";
+import { uploadImage, uploadArquivoComProgresso, deleteImage } from "@/lib/storage";
 import { fetchFicha, fetchFichasColecoes, reorderFichaColecoes, deleteFichaColecao, rotularFichaComTemporada, upsertFicha, saveFichaImagem, imagemUsadaEmOutraFicha, updateProdutoField, fetchPontosByTabelaNome, fetchGraduacoesByTabelaNome, fetchCadastros, fetchAviamentos, fetchTecidos, fetchVarianteCompras, fetchTabelasMedidas, criarAlertas, novoGrupoAlerta, aplicarMostruarioLiberadoNoFluxo, type NovoAlerta } from "@/lib/db";
 import { classificarNCM } from "@/lib/ncm";
 import { calcularPesoPeca, type ResultadoPeso } from "@/lib/peso";
@@ -108,6 +108,8 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   const [estagio, setEstagio] = useState("");
   const [videoProvaTarget, setVideoProvaTarget] = useState<"p1"|"p2"|"p3"|null>(null);
   const videoProvaRef = useRef<HTMLInputElement>(null);
+  // Envio do vídeo em andamento (por prova): reduzindo no aparelho ou subindo.
+  const [videoEnvio, setVideoEnvio] = useState<{ prova: "p1"|"p2"|"p3"; fase: "reduzindo"|"enviando"; p: number } | null>(null);
   // Ficha de fornecedor importado: troca os rótulos (campos, cabeçalhos de
   // tabela e títulos de seção) para inglês, aqui e no PDF. Os valores seguem em
   // português — vêm dos cadastros. Ver lib/ficha-i18n.ts.
@@ -464,22 +466,35 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   const deleteImg = async () => { if (img) await apagarImagem(img); setImg(null); if (fichaId) await saveFichaImagem(fichaId, "imagem_url", ""); };
   const deleteImgModelo = async () => { if (imgModelo) await apagarImagem(imgModelo); setImgModelo(null); if (fichaId) await saveFichaImagem(fichaId, "imagem_modelo", ""); };
   const deleteImgModoMedir = async () => { if (imgModoMedir) await apagarImagem(imgModoMedir); setImgModoMedir(null); if (fichaId) await saveFichaImagem(fichaId, "imagem_modo_medir", ""); };
-  // Vídeo da prova. Sobe pelo uploadArquivo, que não passa pelo canvas — o
-  // uploadImage rasteriza tudo em JPEG e destruiria o arquivo.
+  // Vídeo da prova. Antes de subir é reduzido no próprio aparelho
+  // (lib/video-compress.ts: 1280 px, ~2 Mbps) — o vídeo do iPhone tem
+  // centenas de MB e levava minutos, ou passava do limite de 50 MB do Storage.
+  // Sobe direto para o Storage com progresso; a ficha guarda só a URL, então o
+  // auto-save nunca reenvia o vídeo e abrir a ficha não baixa nada.
   //
   // Fica em campo próprio (videoArquivo), separado do "Link vídeo..." colado à
   // mão: uma prova pode ter o vídeo gravado aqui E um link do Drive, e um não
   // deve apagar o outro. Como provaInfo é JSON na coluna prova_info, o campo
   // novo não precisa de migration.
   const uploadVideoProva = async (file: File, prova: "p1"|"p2"|"p3") => {
-    if (!file.type.startsWith("video/")) { alert("Escolha um arquivo de vídeo."); return; }
-    const mb = file.size / 1048576;
-    if (mb > 100 && !window.confirm(`O vídeo tem ${mb.toFixed(0)} MB. O envio pode demorar bastante. Continuar?`)) return;
-    setUp(true);
-    const url = await uploadArquivo(file, `${row.ref}/prova_${prova}_video`);
-    if (url) setProvaInfo(prev => ({ ...prev, [prova]: { ...prev[prova], videoArquivo: url } }));
-    else alert("Não foi possível enviar o vídeo. Tente de novo.");
-    setUp(false);
+    if (file.type && !file.type.startsWith("video/")) { alert("Escolha um arquivo de vídeo."); return; }
+    setVideoEnvio({ prova, fase: "reduzindo", p: 0 });
+    try {
+      const { comprimirVideo } = await import("@/lib/video-compress");
+      const reduzido = await comprimirVideo(file, p => setVideoEnvio({ prova, fase: "reduzindo", p }));
+      const enviar = reduzido || file;
+      const mb = enviar.size / 1048576;
+      if (mb > 50) {
+        alert(`O vídeo tem ${mb.toFixed(0)} MB e o limite é 50 MB. Grave um vídeo mais curto.`);
+        return;
+      }
+      setVideoEnvio({ prova, fase: "enviando", p: 0 });
+      const url = await uploadArquivoComProgresso(enviar, `${row.ref}/prova_${prova}_video`, p => setVideoEnvio({ prova, fase: "enviando", p }));
+      if (url) setProvaInfo(prev => ({ ...prev, [prova]: { ...prev[prova], videoArquivo: url } }));
+      else alert("Não foi possível enviar o vídeo. Tente de novo.");
+    } finally {
+      setVideoEnvio(null);
+    }
   };
   const handleVideoProva = async (e: any) => {
     const file = e.target.files?.[0];
@@ -998,6 +1013,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
           <div className="flex gap-2 sm:gap-2.5 items-center justify-end flex-shrink-0">
             {/* Indicador de auto-save */}
             {up && <span className="text-[12px] text-[var(--system-blue)] animate-pulse font-medium">Enviando...</span>}
+            {!up && videoEnvio && <span className="text-[12px] text-[var(--system-blue)] animate-pulse font-medium">{videoEnvio.fase === "reduzindo" ? "Reduzindo vídeo" : "Enviando vídeo"} {Math.round(videoEnvio.p * 100)}%</span>}
             {!up && autoSaveStatus === "pending" && (
               <span className="text-[11px] font-semibold text-[#B45309] bg-[#FEF3C7] border border-[#FDE68A] px-2 py-0.5 rounded-full flex items-center gap-1">
                 <svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -2045,7 +2061,14 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
                             momento de registro. No celular o seletor abre a
                             câmera já em modo vídeo (capture). */}
                         <div className="mt-2">
-                          {(info as any).videoArquivo ? (
+                          {videoEnvio?.prova === pk ? (
+                            <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--system-blue)]">
+                              <span className="whitespace-nowrap">{videoEnvio.fase === "reduzindo" ? "Reduzindo vídeo" : "Enviando vídeo"} {Math.round(videoEnvio.p * 100)}%</span>
+                              <div className="h-1.5 w-28 rounded-full bg-[var(--fill-tertiary,#e5e5ea)] overflow-hidden">
+                                <div className="h-full bg-[var(--system-blue)] transition-all" style={{ width: `${Math.round(videoEnvio.p * 100)}%` }} />
+                              </div>
+                            </div>
+                          ) : (info as any).videoArquivo ? (
                             <div className="flex items-center gap-2 text-[12px]">
                               <a href={(info as any).videoArquivo} target="_blank" rel="noopener noreferrer"
                                  className="inline-flex items-center gap-1.5 font-semibold text-[var(--system-blue)] hover:underline">
@@ -2056,7 +2079,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
                                 className="text-[var(--label-quaternary)] hover:text-[var(--system-red)]" title="Remover o vídeo">×</button>
                             </div>
                           ) : (
-                            <button onClick={() => { setVideoProvaTarget(pk); setTimeout(() => videoProvaRef.current?.click(), 0); }}
+                            <button disabled={!!videoEnvio} onClick={() => { setVideoProvaTarget(pk); setTimeout(() => videoProvaRef.current?.click(), 0); }}
                               className="text-[11px] font-medium text-[var(--label-quaternary)] hover:text-[var(--system-blue)] border border-dashed border-[var(--separator-opaque)] hover:border-[var(--system-blue)] rounded-lg px-2.5 py-1 transition-colors">
                               + {tr("Vídeo da prova")}
                             </button>

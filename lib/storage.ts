@@ -113,6 +113,37 @@ export async function uploadArquivo(file: File, path: string): Promise<string | 
   return data.publicUrl;
 }
 
+// Como o uploadArquivo, mas pelo XHR para poder mostrar o progresso (o
+// supabase-js não informa). Mesmo endpoint e mesma sessão do usuário logado.
+export async function uploadArquivoComProgresso(file: File, path: string, onProgresso?: (p: number) => void): Promise<string | null> {
+  const supabase = getSupabase();
+  const ext = (file.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const filename = `${sanitizePath(path)}/${Date.now()}.${ext}`;
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+  const { data: { session } } = await supabase.auth.getSession();
+  const token = session?.access_token || anon;
+  const ok = await new Promise<boolean>((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${base}/storage/v1/object/${BUCKET}/${filename.split("/").map(encodeURIComponent).join("/")}`);
+    xhr.setRequestHeader("authorization", `Bearer ${token}`);
+    xhr.setRequestHeader("apikey", anon);
+    xhr.setRequestHeader("x-upsert", "true");
+    xhr.setRequestHeader("cache-control", "max-age=3600");
+    xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgresso) onProgresso(e.loaded / e.total); };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(true);
+      console.error("uploadArquivoComProgresso:", xhr.status, xhr.responseText);
+      resolve(false);
+    };
+    xhr.onerror = () => { console.error("uploadArquivoComProgresso: erro de rede"); resolve(false); };
+    xhr.send(file);
+  });
+  if (!ok) return null;
+  return supabase.storage.from(BUCKET).getPublicUrl(filename).data.publicUrl;
+}
+
 // Para os envios: arquivo acima do limite do Storage sobe em partes (ver
 // lib/arquivo-partes.ts) e devolve a URL da parte 0. Se uma parte falha, apaga
 // as que já subiram — senão sobra lixo de 45 MB no bucket sem nada apontando.
