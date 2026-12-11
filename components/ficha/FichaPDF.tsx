@@ -335,7 +335,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
                     ? tr("USAREMOS BANDEIRA DE COR")
                     : tipo === "MISTO"
                     ? `${tr("NÃO FAZER MOSTRUÁRIO — USAR O JÁ EXISTENTE")}: ${antigo.join(", ")} · ${tr("NÃO FAZER MOSTRUÁRIO — USAR BANDEIRA DE COR")}: ${bandeira.join(", ")}`
-                    : `${tr(`FAZER ${tipo === "PARCIAL" ? "APENAS " : ""}MOSTRUÁRIO ${pedir.length > 1 ? "DAS VARIANTES" : "DA VARIANTE"}`)} ${pedir.join(", ")}${bandeira.length ? ` · ${tr("BANDEIRA DE COR")}: ${bandeira.join(", ")}` : ""}`;
+                    : `${tr(`FAZER ${tipo === "PARCIAL" ? "APENAS " : ""}MOSTRUÁRIO ${pedir.length > 1 ? "DAS VARIANTES" : "DA VARIANTE"}`)} ${pedir.join(", ")}`;
                   return <div style={{ flex: 1, minWidth: 0, fontSize: "11px", fontWeight: 800, color: cor, background: tom.claro, borderRadius: "3px", padding: "4px 8px", lineHeight: 1.3 }}>{texto}</div>;
                 })() : (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", flex: 1, minWidth: 0 }}>
