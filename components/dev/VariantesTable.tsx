@@ -20,7 +20,7 @@ import { STATUS_ESTILO } from "@/lib/constants";
 import { adicionarCorNaFicha, fetchNcmPorFicha, fetchCadastros, criarAlerta, fetchPantonesVariantes, salvarPantoneVariante, type PantoneVariante } from "@/lib/db";
 import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLineStyle } from "@/components/line/LineCells";
 import { useLines, mudarStatusLine, gravarLine } from "@/lib/line-store";
-import { getLine, planoObs, LINE_OPCOES, type LineNum } from "@/lib/line";
+import { getLine, planoObs, temporadaChave, LINE_OPCOES, type LineNum } from "@/lib/line";
 import { useMostruarios, gravarMostruario } from "@/lib/mostruario-store";
 import { getMost, MOST_ROTULO, type MostAcao } from "@/lib/mostruario";
 import { MostToggle } from "@/components/mostruario/MostruarioUI";
@@ -29,6 +29,9 @@ import { MostToggle } from "@/components/mostruario/MostruarioUI";
 const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"_pantone",label:"Cód. forn. / Pantone",w:170},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"_most",label:"Mostruário",w:300},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200},{key:"grade",label:"Grade",w:110},{key:"linha",label:"Linha",w:120},{key:"categoria",label:"Categoria",w:140},{key:"subcategoria",label:"Subcategoria",w:140},{key:"_ncm",label:"NCM",w:120}];
 // Mostruário da cor: pedir x usar antigo (lib/mostruario.ts). O valor da
 // linha (_most) é o rótulo, para filtrar, ordenar e exportar.
+// Temporada do mostruário: a coleção do próprio produto vira "" (mesma chave
+// do Desenvolvimento, da ficha e do Fluxo).
+const tempMost = (r: any): string => temporadaChave(r._colProduto ?? r.colecao, r._temporada);
 const MOST_POR_ROTULO: Record<string, MostAcao> = { [MOST_ROTULO.PEDIR]: "PEDIR", [MOST_ROTULO.ANTIGO]: "ANTIGO", [MOST_ROTULO.BANDEIRA]: "BANDEIRA" };
 // Colunas COMPRAS
 const VC_COMPRAS=[
@@ -152,7 +155,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
   const canEditMost = !readOnly && !compras && (isAdmin || perms["piloto_most"] === true);
   const marcarMost = async (r: any, acao: MostAcao | null): Promise<string | null> => {
     if (r.cor === "—") return "referência sem cor";
-    const e = await gravarMostruario([{ produtoId: r.id, temporada: r._temporada || "", cor: r.cor }], acao, nomeUsuario(user));
+    const e = await gravarMostruario([{ produtoId: r.id, temporada: tempMost(r), cor: r.cor }], acao, nomeUsuario(user));
     return e;
   };
   const podeAddCor = !readOnly && !compras;
@@ -294,7 +297,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
           temporadas.forEach(temporada => {
             (porTemporada[temporada] || []).forEach(x => {
               const vc = vcMap[`${p.id}:${x}`] ?? {};
-              o.push({ ...p, cor: x, colecao: temporada, _temporada: temporada, _vid: `${p.ref}-${temporada}-${x}`, ...mkCompraFields(vc) });
+              o.push({ ...p, cor: x, colecao: temporada, _temporada: temporada, _colProduto: p.colecao, _vid: `${p.ref}-${temporada}-${x}`, ...mkCompraFields(vc) });
             });
           });
         }
@@ -316,13 +319,13 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
       (temporadasPorRef[p.ref] || []).forEach(temporada => {
         if (temporada === p.colecao || variantesPorColecao[p.ref]?.[temporada]?.length) return;
         const vc = vcMap[`${p.id}:—`] ?? {};
-        o.push({ ...p, cor: "—", colecao: temporada, _temporada: temporada, _vid: `${p.ref}-${temporada}-`, ...mkCompraFields(vc) });
+        o.push({ ...p, cor: "—", colecao: temporada, _temporada: temporada, _colProduto: p.colecao, _vid: `${p.ref}-${temporada}-`, ...mkCompraFields(vc) });
       });
     });
     // LINE da cor; sem LINE próprio, a cor segue o da referência (é esse o
     // valor que filtra e ordena).
     return o.map(r => {
-      const ac = r.cor !== "—" ? getMost(mostMapa, r.id, r._temporada || "", r.cor) : null;
+      const ac = r.cor !== "—" ? getMost(mostMapa, r.id, tempMost(r), r.cor) : null;
       // NCM da ficha da temporada da linha; sem ele, o de qualquer ficha da ref.
       const ncm = ncmMap[`${r.ref}|${r._temporada || ""}`] || ncmMap[`${r.ref}|${r.colecao || ""}`] || ncmMap[`${r.ref}|`]
         || Object.entries(ncmMap).find(([k]) => k.startsWith(`${r.ref}|`))?.[1] || "";
