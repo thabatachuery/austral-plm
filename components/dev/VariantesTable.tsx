@@ -26,10 +26,10 @@ import { getMost, MOST_ROTULO, type MostAcao } from "@/lib/mostruario";
 import { MostToggle } from "@/components/mostruario/MostruarioUI";
 
 // Colunas ESTILO
-const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"_pantone",label:"Cód. forn. / Pantone",w:170},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"_most",label:"Mostruário",w:200},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200},{key:"grade",label:"Grade",w:110},{key:"linha",label:"Linha",w:120},{key:"categoria",label:"Categoria",w:140},{key:"subcategoria",label:"Subcategoria",w:140},{key:"_ncm",label:"NCM",w:120}];
+const VC=[{key:"_ficha",label:"Ficha",w:140},{key:"ref",label:"Referência",w:120},{key:"desc",label:"Descrição",w:260},{key:"cor",label:"Cor",w:180},{key:"_pantone",label:"Cód. forn. / Pantone",w:170},{key:"colecao",label:"Coleção",w:140},{key:"tecido",label:"Tecido",w:200},{key:"composicao",label:"Composição",w:160},{key:"forn_tecido",label:"Forn. tecido",w:140},{key:"status",label:"Status",w:180},{key:"_most",label:"Mostruário",w:300},{key:"fornecedor",label:"Fornecedor",w:140},{key:"grupo",label:"Grupo",w:120},{key:"subgrupo",label:"Subgrupo",w:200},{key:"grade",label:"Grade",w:110},{key:"linha",label:"Linha",w:120},{key:"categoria",label:"Categoria",w:140},{key:"subcategoria",label:"Subcategoria",w:140},{key:"_ncm",label:"NCM",w:120}];
 // Mostruário da cor: pedir x usar antigo (lib/mostruario.ts). O valor da
 // linha (_most) é o rótulo, para filtrar, ordenar e exportar.
-const MOST_POR_ROTULO: Record<string, MostAcao> = { [MOST_ROTULO.PEDIR]: "PEDIR", [MOST_ROTULO.ANTIGO]: "ANTIGO" };
+const MOST_POR_ROTULO: Record<string, MostAcao> = { [MOST_ROTULO.PEDIR]: "PEDIR", [MOST_ROTULO.ANTIGO]: "ANTIGO", [MOST_ROTULO.BANDEIRA]: "BANDEIRA" };
 // Colunas COMPRAS
 const VC_COMPRAS=[
   {key:"_ficha",        label:"Ficha",           w:70 },
@@ -46,7 +46,7 @@ const VC_COMPRAS=[
   {key:"data_entrega2", label:"Entrega 2",       w:115, colType:"date"  },
   {key:"status_compras",label:"Status Compras",  w:215},
   {key:"status",        label:"Status",          w:180},
-  {key:"_most",         label:"Mostruário",      w:190},
+  {key:"_most",         label:"Mostruário",      w:300},
   {key:"fornecedor",    label:"Fornecedor",      w:140},
   {key:"grupo",         label:"Grupo",           w:120},
 ];
@@ -364,7 +364,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     return r;
   }, [vr, fl, q, sort, colecoesAtivas, compras]);
 
-  const uv = (k: string): string[] => k === "_most" ? [MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO, VAZIO] : k.startsWith("_conf_line") ? [CONF_VARIANTE, CONF_DEV, CONF_NAO] : k.startsWith("line") ? [...LINE_OPCOES, VAZIO] : Array.from(new Set(vr.map(r => r[k]).filter((v: any) => v && v !== "—"))).sort();
+  const uv = (k: string): string[] => k === "_most" ? [MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO, MOST_ROTULO.BANDEIRA, VAZIO] : k.startsWith("_conf_line") ? [CONF_VARIANTE, CONF_DEV, CONF_NAO] : k.startsWith("line") ? [...LINE_OPCOES, VAZIO] : Array.from(new Set(vr.map(r => r[k]).filter((v: any) => v && v !== "—"))).sort();
   const sf2 = (k: string, v: string[]) => setFl(p => comFiltro(p, k, v));
 
   // Alterar em massa: marca as cores e grava o mesmo pedido/qtd/entrega em todas.
@@ -379,7 +379,7 @@ export default function VariantesTable({rows, variantes, variantesPorColecao={},
     ? (COLS_TODAS as any[]).filter(c => c.colType).map(c => ({ key: c.key, label: c.label, type: c.colType }))
     : [
         { key: "_pantone", label: "Cód. forn. / Pantone", type: "text" as const },
-        ...(canEditMost ? [{ key: "_most", label: "Mostruário", type: "select" as const, options: [MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO] }] : []),
+        ...(canEditMost ? [{ key: "_most", label: "Mostruário", type: "select" as const, options: [MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO, MOST_ROTULO.BANDEIRA] }] : []),
         ...(canEditLine ? LINE_COLS.map(lc => ({ key: lc.key, label: lc.label, type: (lc.campo === "status" ? "select" : lc.campo === "data" ? "date" : "text") as BulkField["type"], options: lc.campo === "status" ? [...LINE_OPCOES] : undefined })) : []),
       ];
   // Grava um campo de UMA variante (Estilo), pelo mesmo caminho da célula.

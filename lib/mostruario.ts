@@ -4,29 +4,39 @@
 // referência é calculado:
 //   todas ANTIGO  → USAR MOSTRUÁRIO ANTIGO
 //   todas PEDIR   → PEDIR MOSTRUÁRIO
-//   misturado     → COMPRAR MOSTRUÁRIO PARCIAL
+//   todas BANDEIRA → USAR BANDEIRA DE COR
+//   pedir + outra → COMPRAR MOSTRUÁRIO PARCIAL
+//   antigo + bandeira (sem pedir) → USAR ANTIGO + BANDEIRA DE COR
 // Cor cancelada no LINE não conta (nem sai no PDF).
 // Clássico: a decisão é por temporada (a ficha daquela temporada).
 
-export type MostAcao = "PEDIR" | "ANTIGO";
-export type MostResumoTipo = MostAcao | "PARCIAL";
+export type MostAcao = "PEDIR" | "ANTIGO" | "BANDEIRA";
+export type MostResumoTipo = MostAcao | "PARCIAL" | "MISTO";
+export const MOST_ACOES: MostAcao[] = ["PEDIR", "ANTIGO", "BANDEIRA"];
 
 export const MOST_ROTULO: Record<MostAcao, string> = {
   PEDIR: "PEDIR MOSTRUÁRIO",
   ANTIGO: "USAR MOSTRUÁRIO ANTIGO",
+  BANDEIRA: "USAR BANDEIRA DE COR",
 };
-export const MOST_CURTO: Record<MostAcao, string> = { PEDIR: "Pedir", ANTIGO: "Usar antigo" };
+export const MOST_CURTO: Record<MostAcao, string> = { PEDIR: "Pedir", ANTIGO: "Usar antigo", BANDEIRA: "Usar bandeira de cor" };
 export const MOST_RESUMO: Record<MostResumoTipo, string> = {
   PEDIR: "PEDIR MOSTRUÁRIO",
   ANTIGO: "USAR MOSTRUÁRIO ANTIGO",
+  BANDEIRA: "USAR BANDEIRA DE COR",
   PARCIAL: "COMPRAR MOSTRUÁRIO PARCIAL",
+  MISTO: "USAR ANTIGO + BANDEIRA DE COR",
 };
 // Cores sólidas e fortes: é aviso que precisa ser visto (tela e papel).
 export const MOST_TOM: Record<MostResumoTipo, { bg: string; color: string; claro: string }> = {
   PEDIR:   { bg: "#3655EA", color: "#FFFFFF", claro: "#E0E7FF" },
   ANTIGO:  { bg: "#F2600C", color: "#FFFFFF", claro: "#FFE8D6" },
   PARCIAL: { bg: "#7C2EAA", color: "#FFFFFF", claro: "#F3E8FF" },
+  BANDEIRA: { bg: "#0F8A5F", color: "#FFFFFF", claro: "#D9F5E8" },
+  MISTO:   { bg: "#A0522D", color: "#FFFFFF", claro: "#F7E6DA" },
 };
+/** Rótulo (select/filtro/exportação) → ação. */
+export const MOST_POR_ROTULO: Record<string, MostAcao> = { [MOST_ROTULO.PEDIR]: "PEDIR", [MOST_ROTULO.ANTIGO]: "ANTIGO", [MOST_ROTULO.BANDEIRA]: "BANDEIRA" };
 
 export type MostReg = {
   produto_id: number;
@@ -46,15 +56,22 @@ export function getMost(map: MostMap, produtoId: number, temporada: string | nul
   return map[mostKey(produtoId, temporada || "", cor)]?.acao ?? null;
 }
 
-export type MostResumo = { tipo: MostResumoTipo | null; texto: string; pedir: number; antigo: number; sem: number; total: number };
+export type MostResumo = { tipo: MostResumoTipo | null; texto: string; pedir: number; antigo: number; bandeira: number; sem: number; total: number };
 
 /** Total da referência a partir das decisões das cores (sem as canceladas). */
 export function resumoMostruario(acoes: (MostAcao | null)[]): MostResumo {
   const pedir = acoes.filter(a => a === "PEDIR").length;
   const antigo = acoes.filter(a => a === "ANTIGO").length;
-  const sem = acoes.length - pedir - antigo;
-  const tipo: MostResumoTipo | null = pedir && antigo ? "PARCIAL" : pedir ? "PEDIR" : antigo ? "ANTIGO" : null;
-  return { tipo, texto: tipo ? MOST_RESUMO[tipo] : "", pedir, antigo, sem, total: acoes.length };
+  const bandeira = acoes.filter(a => a === "BANDEIRA").length;
+  const sem = acoes.length - pedir - antigo - bandeira;
+  const tipo: MostResumoTipo | null =
+    pedir && (antigo || bandeira) ? "PARCIAL"
+    : pedir ? "PEDIR"
+    : antigo && bandeira ? "MISTO"
+    : antigo ? "ANTIGO"
+    : bandeira ? "BANDEIRA"
+    : null;
+  return { tipo, texto: tipo ? MOST_RESUMO[tipo] : "", pedir, antigo, bandeira, sem, total: acoes.length };
 }
 
 export type CorTemporada = { cor: string; temporada: string };
@@ -81,6 +98,7 @@ export function contagemMost(r: MostResumo): string {
   const p: string[] = [];
   if (r.pedir) p.push(`${r.pedir} pedir`);
   if (r.antigo) p.push(`${r.antigo} antigo`);
+  if (r.bandeira) p.push(`${r.bandeira} bandeira`);
   if (r.sem) p.push(`${r.sem} sem marcar`);
   return p.join(" · ");
 }

@@ -31,7 +31,7 @@ import { LINE_COLS, LineStatusCell, LineDataCell, LineObsCell, thLineStyle, tdLi
 import { useLines, mudarStatusLine, gravarLine } from "@/lib/line-store";
 import { getLine, coresCanceladasNoLine, corCancelada, planoObs, temporadaChave, LINE_OPCOES, type LineNum } from "@/lib/line";
 import { useMostruarios, gravarMostruario } from "@/lib/mostruario-store";
-import { resumoDasCores, getMost, MOST_RESUMO, MOST_ROTULO, type CorTemporada, type MostAcao } from "@/lib/mostruario";
+import { resumoDasCores, getMost, MOST_RESUMO, MOST_ROTULO, MOST_POR_ROTULO, type CorTemporada, type MostAcao } from "@/lib/mostruario";
 import { MostResumoPill } from "@/components/mostruario/MostruarioUI";
 
 // "2026-03-13" -> "13/03/26" (compacto para a lista de pedidos)
@@ -508,7 +508,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
           key: c.key, label: c.label, type: c.type as BulkField["type"],
           options: c.type === "select" ? (c.key === "status" && !(cad.status||[]).length ? [STATUS_ESTILO.DESENVOLVIMENTO, STATUS_ESTILO.MOSTARIO_LIBERADO, STATUS_ESTILO.PRODUCAO_LIBERADA, STATUS_ESTILO.CANCELADO] : (cad[c.cad!] || [])) : undefined,
         }))
-        .concat(canEditMost ? [{ key: "_most", label: "Mostruário (todas as cores)", type: "select" as BulkField["type"], options: [MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO] }] : [])
+        .concat(canEditMost ? [{ key: "_most", label: "Mostruário (todas as cores)", type: "select" as BulkField["type"], options: [MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO, MOST_ROTULO.BANDEIRA] }] : [])
         .concat(canEditLine ? LINE_COLS.map(lc => ({ key: lc.key, label: lc.label, type: (lc.campo === "status" ? "select" : lc.campo === "data" ? "date" : "text") as BulkField["type"], options: lc.campo === "status" ? [...LINE_OPCOES] : undefined })) : []));
 
   // Mostruário da ref inteira: marca todas as cores (as do total) de uma vez.
@@ -517,7 +517,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
     if (r && r._temp === null) return AVISO_TEMPORADA;
     const cores: CorTemporada[] = r?._mostCores || [];
     if (!cores.length) return "sem cor no Tec.01 da ficha";
-    const acao: MostAcao | null = valor === MOST_ROTULO.PEDIR ? "PEDIR" : valor === MOST_ROTULO.ANTIGO ? "ANTIGO" : null;
+    const acao: MostAcao | null = MOST_POR_ROTULO[String(valor ?? "")] || null;
     return gravarMostruario(cores.map(c => ({ produtoId: id, temporada: c.temporada, cor: c.cor })), acao, nomeUsuario(user));
   };
 
@@ -570,7 +570,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   const sf2 = (k:string,v:string[]) => setFl(p=>comFiltro(p,k,v));
   const filtrosDef: { key: string; label: string; options: string[] }[] = [
     ...FC.filter(c => !hiddenColumns.includes(c.key)).map(c => ({ key: c.key, label: c.label, options: uv(c.key) })),
-    { key: "_most", label: "Mostruário", options: [MOST_RESUMO.PEDIR, MOST_RESUMO.ANTIGO, MOST_RESUMO.PARCIAL, MOST_SEM, VAZIO] },
+    { key: "_most", label: "Mostruário", options: [MOST_RESUMO.PEDIR, MOST_RESUMO.ANTIGO, MOST_RESUMO.BANDEIRA, MOST_RESUMO.PARCIAL, MOST_RESUMO.MISTO, MOST_SEM, VAZIO] },
     { key: "line1_status", label: "LINE 1", options: [...LINE_OPCOES, VAZIO] },
     { key: "line2_status", label: "LINE 2", options: [...LINE_OPCOES, VAZIO] },
     ...(permPrefix === "compras_" ? [
@@ -832,7 +832,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
               return (
                 <td key={MOST_COL.key} style={{ width: MOST_COL.width, minWidth: MOST_COL.width }} title={row._temp === null && canEditMost ? `${AVISO_TEMPORADA}\n${titulo}` : titulo || "Sem cor no Tec.01 da ficha"}>
                   {canEditMost && res.total && row._temp !== null
-                    ? <InlineCell value={res.tipo === "PEDIR" ? MOST_ROTULO.PEDIR : res.tipo === "ANTIGO" ? MOST_ROTULO.ANTIGO : ""} type="select" options={[MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO]} displayEl={pill}
+                    ? <InlineCell value={res.tipo === "PEDIR" || res.tipo === "ANTIGO" || res.tipo === "BANDEIRA" ? MOST_ROTULO[res.tipo as MostAcao] : ""} type="select" options={[MOST_ROTULO.PEDIR, MOST_ROTULO.ANTIGO, MOST_ROTULO.BANDEIRA]} displayEl={pill}
                         onChange={async v => { const e = await updMost(row.id, v); if (e) showError(`Mostruário: ${e}`); }} />
                     : <div className="px-1 py-0.5">{pill}</div>}
                 </td>

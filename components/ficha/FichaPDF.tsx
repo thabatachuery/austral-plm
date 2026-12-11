@@ -7,9 +7,9 @@ import { fotosParaExibir } from "@/lib/aviamento-fotos";
 import { QRCodeSVG } from "qrcode.react";
 import { custoAviamentosPorPeca } from "@/lib/etiquetas-tamanho";
 import { semCoresCanceladas } from "@/lib/line";
-import { MOST_TOM, type MostruarioFicha } from "@/lib/mostruario";
+import { MOST_ACOES, MOST_CURTO, MOST_TOM, type MostruarioFicha } from "@/lib/mostruario";
 // Etiqueta embaixo de cada cor na tabela de variantes do PDF.
-const MOST_ETIQUETA_COR = { PEDIR: "FAZER MOSTRUÁRIO", ANTIGO: "NÃO FAZER MOSTRUÁRIO" } as const;
+const MOST_ETIQUETA_COR = { PEDIR: "FAZER MOSTRUÁRIO", ANTIGO: "NÃO FAZER MOSTRUÁRIO", BANDEIRA: "BANDEIRA DE COR" } as const;
 import { criarTradutor, rotuloProva, rotuloFotosProva, rotuloAnotacoesProva, tituloFichaEstamparia, tituloTecnicas, traduzirPontoMedida } from "@/lib/ficha-i18n";
 
 type Props = {
@@ -326,18 +326,25 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
                 <div style={{ width: "1px", alignSelf: "stretch", background: cor, flexShrink: 0 }} />
                 {tom && !mostruario.resumo.sem ? (() => {
                   const pedir = Object.entries(mostruario.porCor).filter(([, ac]) => ac === "PEDIR").map(([c]) => c);
-                  const texto = mostruario.resumo.tipo === "ANTIGO"
+                  const antigo = Object.entries(mostruario.porCor).filter(([, ac]) => ac === "ANTIGO").map(([c]) => c);
+                  const bandeira = Object.entries(mostruario.porCor).filter(([, ac]) => ac === "BANDEIRA").map(([c]) => c);
+                  const tipo = mostruario.resumo.tipo;
+                  const texto = tipo === "ANTIGO"
                     ? tr("USAREMOS O MOSTRUÁRIO JÁ EXISTENTE")
-                    : `${tr(`FAZER ${mostruario.resumo.tipo === "PARCIAL" ? "APENAS " : ""}MOSTRUÁRIO ${pedir.length > 1 ? "DAS VARIANTES" : "DA VARIANTE"}`)} ${pedir.join(", ")}`;
+                    : tipo === "BANDEIRA"
+                    ? tr("USAREMOS BANDEIRA DE COR")
+                    : tipo === "MISTO"
+                    ? `${tr("NÃO FAZER MOSTRUÁRIO — USAR O JÁ EXISTENTE")}: ${antigo.join(", ")} · ${tr("NÃO FAZER MOSTRUÁRIO — USAR BANDEIRA DE COR")}: ${bandeira.join(", ")}`
+                    : `${tr(`FAZER ${tipo === "PARCIAL" ? "APENAS " : ""}MOSTRUÁRIO ${pedir.length > 1 ? "DAS VARIANTES" : "DA VARIANTE"}`)} ${pedir.join(", ")}${bandeira.length ? ` · ${tr("BANDEIRA DE COR")}: ${bandeira.join(", ")}` : ""}`;
                   return <div style={{ flex: 1, minWidth: 0, fontSize: "11px", fontWeight: 800, color: cor, background: tom.claro, borderRadius: "3px", padding: "4px 8px", lineHeight: 1.3 }}>{texto}</div>;
                 })() : (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", flex: 1, minWidth: 0 }}>
                   {Object.entries(mostruario.porCor).map(([c, ac]) => (
                     <div key={c} style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "7.5px", color: navy }}>
                       <span style={{ fontWeight: 800 }}>{c}</span>
-                      {(["PEDIR", "ANTIGO"] as const).map(o => (
+                      {MOST_ACOES.map(o => (
                         <span key={o} style={{ display: "inline-flex", alignItems: "center", gap: "2px", fontWeight: ac === o ? 800 : 500, color: ac === o ? MOST_TOM[o].bg : muted }}>
-                          <span style={{ fontSize: "9px", lineHeight: 1 }}>{ac === o ? "☑" : "☐"}</span>{o === "PEDIR" ? tr("Pedir") : tr("Usar antigo")}
+                          <span style={{ fontSize: "9px", lineHeight: 1 }}>{ac === o ? "☑" : "☐"}</span>{tr(MOST_CURTO[o])}
                         </span>
                       ))}
                     </div>

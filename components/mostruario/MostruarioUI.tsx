@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { nomeUsuario } from "@/lib/utils";
-import { MOST_CURTO, MOST_ROTULO, MOST_TOM, contagemMost, getMost, resumoMostruario, type MostAcao, type MostMap, type MostResumo } from "@/lib/mostruario";
+import { MOST_ACOES, MOST_CURTO, MOST_ROTULO, MOST_TOM, contagemMost, getMost, resumoMostruario, type MostAcao, type MostMap, type MostResumo } from "@/lib/mostruario";
 import { gravarMostruario } from "@/lib/mostruario-store";
 
 export function MostResumoPill({ resumo, comContagem = false }: { resumo: MostResumo; comContagem?: boolean }) {
@@ -18,14 +18,14 @@ export function MostResumoPill({ resumo, comContagem = false }: { resumo: MostRe
         ? <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap" style={{ background: tom.bg, color: tom.color }}>{resumo.texto}</span>
         : <span className="text-[12px] text-[var(--label-tertiary)] px-1">não definido</span>}
       {resumo.sem > 0 && resumo.tipo && <span className="text-[11px] font-semibold text-[#8A5A00] whitespace-nowrap">{resumo.sem} sem marcar</span>}
-      {comContagem && resumo.tipo === "PARCIAL" && <span className="text-[11px] text-[var(--label-secondary)] whitespace-nowrap">{cont}</span>}
+      {comContagem && (resumo.tipo === "PARCIAL" || resumo.tipo === "MISTO") && <span className="text-[11px] text-[var(--label-secondary)] whitespace-nowrap">{cont}</span>}
     </span>
   );
 }
 
-/** Os dois botões da cor: Pedir | Usar antigo. Clicar no marcado limpa. */
+/** Os botões da cor: Pedir | Usar antigo | Usar bandeira de cor. Clicar no marcado limpa. */
 export function MostToggle({ valor, onChange, disabled = false, pequeno = false }: { valor: MostAcao | null; onChange: (v: MostAcao | null) => void; disabled?: boolean; pequeno?: boolean }) {
-  const opcoes: MostAcao[] = ["PEDIR", "ANTIGO"];
+  const opcoes = MOST_ACOES;
   return (
     <span className="inline-flex rounded-lg border border-[var(--separator-opaque)] overflow-hidden" role="group" aria-label="Mostruário">
       {opcoes.map((o, i) => {
@@ -80,13 +80,14 @@ export function MostruarioFichaBox({ produtoId, temporada, cores, canceladas, ma
         <div className="text-[10px] font-bold uppercase tracking-[0.08em]" style={{ color: tom?.bg || "#8A5A00" }}>Mostruário</div>
         {resumo.tipo
           ? <span className="inline-flex items-center px-3 py-1 rounded-full text-[13px] font-extrabold" style={{ background: tom!.bg, color: tom!.color }}>{resumo.texto}</span>
-          : <span className="text-[13px] font-bold text-[#8A5A00]">⚠ Marque em cada cor: pedir mostruário ou usar o antigo</span>}
+          : <span className="text-[13px] font-bold text-[#8A5A00]">⚠ Marque em cada cor: pedir mostruário, usar o antigo ou usar bandeira de cor</span>}
         {resumo.tipo && resumo.sem > 0 && <span className="text-[12px] font-semibold text-[#8A5A00]">⚠ {resumo.sem} cor{resumo.sem > 1 ? "es" : ""} sem marcar</span>}
         {podeEditar && (
           <span className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-[var(--label-secondary)]">
             Todas:
             <button type="button" onClick={() => marcar(vivas, "PEDIR")} className="font-semibold text-[var(--system-blue)]">pedir</button>·
-            <button type="button" onClick={() => marcar(vivas, "ANTIGO")} className="font-semibold text-[var(--system-blue)]">usar antigo</button>
+            <button type="button" onClick={() => marcar(vivas, "ANTIGO")} className="font-semibold text-[var(--system-blue)]">usar antigo</button>·
+            <button type="button" onClick={() => marcar(vivas, "BANDEIRA")} className="font-semibold text-[var(--system-blue)]">usar bandeira de cor</button>
           </span>
         )}
       </div>

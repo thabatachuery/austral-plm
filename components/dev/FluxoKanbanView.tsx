@@ -20,7 +20,7 @@ import { useColunas } from "@/components/ui/ColunasMenu";
 import { useMostruarios } from "@/lib/mostruario-store";
 import { useLines } from "@/lib/line-store";
 import { corCancelada, temporadaChave } from "@/lib/line";
-import { getMost, resumoMostruario, MOST_RESUMO, MOST_TOM, type MostResumoTipo } from "@/lib/mostruario";
+import { getMost, resumoMostruario, MOST_RESUMO, MOST_TOM, type MostAcao, type MostResumoTipo } from "@/lib/mostruario";
 
 // Filtros extras do quadro (não são colunas do produto).
 const FILTRO_REPIL = "_repil", FILTRO_MOST = "_most";
@@ -28,10 +28,10 @@ const REPIL_OPC = ["Repilotando piloto", "Repilotando produção", "Recebida —
 const MOST_SEM_DEF = "Sem definir (pedir / antigo)";
 const SIT_OPC = ["Ref. entregue", "Ref. pendente cor", "Ref. mostruário pendente"];
 const SIT_DE_OPC: Record<string, string> = { "Ref. entregue": "ENTREGUE", "Ref. pendente cor": "PEND_COR", "Ref. mostruário pendente": "PENDENTE" };
-const MOST_OPC = [MOST_RESUMO.PEDIR, MOST_RESUMO.ANTIGO, MOST_RESUMO.PARCIAL, MOST_SEM_DEF, ...SIT_OPC];
+const MOST_OPC = [MOST_RESUMO.PEDIR, MOST_RESUMO.ANTIGO, MOST_RESUMO.BANDEIRA, MOST_RESUMO.PARCIAL, MOST_RESUMO.MISTO, MOST_SEM_DEF, ...SIT_OPC];
 const FILTRO_ROTULO: Record<string, string> = { [FILTRO_REPIL]: "Repilotagem", [FILTRO_MOST]: "Mostruário" };
 // Mostruário da ref (pedir x usar antigo, por cor — o mesmo da ficha e das Variantes).
-type MostInfo = { tipo: MostResumoTipo | null; rotulo: string; pedir: string[]; sem: number; total: number; acoes: { cor: string; acao: "PEDIR" | "ANTIGO" | null }[] };
+type MostInfo = { tipo: MostResumoTipo | null; rotulo: string; pedir: string[]; sem: number; total: number; acoes: { cor: string; acao: MostAcao | null }[] };
 
 // Mesmos filtros do Desenvolvimento (selects de cadastro, menos coleção — que
 // vira o seletor de pílulas — e forn. tecido).
@@ -859,7 +859,7 @@ function Cartao({ most, row, mapa, cores, estado, hoje, perm, arrastavel, onDrag
           most.tipo
             ? <span className="self-start mt-1 text-[10px] font-bold px-1.5 py-[2px] rounded-md" style={{ background: MOST_TOM[most.tipo].bg, color: MOST_TOM[most.tipo].color }}
                 title={most.tipo === "PARCIAL" ? `Pedir: ${most.pedir.join(", ")}` : undefined}>{MOST_RESUMO[most.tipo]}{most.sem ? ` · ${most.sem} sem definir` : ""}</span>
-            : <span className="self-start mt-1 text-[10px] font-semibold px-1.5 py-[2px] rounded-md border border-dashed border-[#E0A800] text-[#8A5A00]">Mostruário: pedir ou usar antigo?</span>
+            : <span className="self-start mt-1 text-[10px] font-semibold px-1.5 py-[2px] rounded-md border border-dashed border-[#E0A800] text-[#8A5A00]">Mostruário: pedir, usar antigo ou bandeira de cor?</span>
         )}
         {repil && (() => {
           // Repilotando: previsão (vermelho se vencida) ou "recebida, aguardando prova".
@@ -1327,25 +1327,26 @@ function PainelRepil({ refs, estadoDe, statusPorRef, hoje, onDetalhe }: {
    Ref: entregue = todas as cores entregues ou usando o antigo; pendente cor =
    parte coberta (entregue ou antigo) e parte ainda não; mostruário pendente =
    nenhuma cor coberta. */
-export type SitMost = { ref: "ENTREGUE" | "PEND_COR" | "PENDENTE" | null; antigo: number; entregue: number; atrasado: number; pendente: number; semDef: number; total: number };
+export type SitMost = { ref: "ENTREGUE" | "PEND_COR" | "PENDENTE" | null; antigo: number; bandeira: number; entregue: number; atrasado: number; pendente: number; semDef: number; total: number };
 export const SIT_REF_ROTULO = { ENTREGUE: "Ref. entregue", PEND_COR: "Ref. pendente cor", PENDENTE: "Ref. mostruário pendente" } as const;
 
 export function situacaoMost(mi: MostInfo, e: FluxoEstado, hoje: string): SitMost {
-  const s: SitMost = { ref: null, antigo: 0, entregue: 0, atrasado: 0, pendente: 0, semDef: 0, total: mi.acoes.length };
+  const s: SitMost = { ref: null, antigo: 0, bandeira: 0, entregue: 0, atrasado: 0, pendente: 0, semDef: 0, total: mi.acoes.length };
   const entregues = e.meta.coresEntregues;
   mi.acoes.forEach(({ cor, acao }) => {
     if (acao === "ANTIGO") { s.antigo++; return; }
+    if (acao === "BANDEIRA") { s.bandeira++; return; }
     if (e.etapa >= 9 && (!entregues || entregues.includes(cor))) { s.entregue++; return; }
     if (!acao) s.semDef++;
     if (e.meta.prevMost && e.meta.prevMost < hoje) s.atrasado++; else s.pendente++;
   });
-  const cobertas = s.antigo + s.entregue;
+  const cobertas = s.antigo + s.bandeira + s.entregue;
   s.ref = !s.total ? null : cobertas === s.total ? "ENTREGUE" : cobertas > 0 ? "PEND_COR" : "PENDENTE";
   return s;
 }
 
-type LinhaMost = { g: string; refs: number; refEnt: number; refCor: number; refPend: number; skus: number; antigo: number; entregue: number; atrasado: number; pendente: number; semDef: number };
-const zeroMost = (g: string): LinhaMost => ({ g, refs: 0, refEnt: 0, refCor: 0, refPend: 0, skus: 0, antigo: 0, entregue: 0, atrasado: 0, pendente: 0, semDef: 0 });
+type LinhaMost = { g: string; refs: number; refEnt: number; refCor: number; refPend: number; skus: number; antigo: number; bandeira: number; entregue: number; atrasado: number; pendente: number; semDef: number };
+const zeroMost = (g: string): LinhaMost => ({ g, refs: 0, refEnt: 0, refCor: 0, refPend: 0, skus: 0, antigo: 0, bandeira: 0, entregue: 0, atrasado: 0, pendente: 0, semDef: 0 });
 function PainelMostruario({ titulo, rotulo, campo, vazio, refs, estadoDe, mostInfoDe, hoje, filtrado, onFiltrar }: {
   titulo: string; rotulo: string; campo: string; vazio: string; refs: any[]; estadoDe: (ref: string) => FluxoEstado;
   mostInfoDe: (row: any) => MostInfo; hoje: string; filtrado: string[]; onFiltrar: (v: string[]) => void;
@@ -1361,6 +1362,7 @@ function PainelMostruario({ titulo, rotulo, campo, vazio, refs, estadoDe, mostIn
     { key: "pct",      label: "% refs entregues",          grupo: "ref" },
     { key: "skus",     label: "SKUs",                      grupo: "sku" },
     { key: "antigo",   label: "SKU usa most./prod. antiga", grupo: "sku", c: MOST_TOM.ANTIGO.bg },
+    { key: "bandeira", label: "SKU usa bandeira de cor",  grupo: "sku", c: MOST_TOM.BANDEIRA.bg },
     { key: "entregue", label: "SKU mostruário entregue",   grupo: "sku", c: VERDE },
     { key: "atrasado", label: "SKU mostruário atrasado",   grupo: "sku", c: VERMELHO },
     { key: "pendente", label: "SKU mostruário pendente",   grupo: "sku", c: cor },
@@ -1376,7 +1378,7 @@ function PainelMostruario({ titulo, rotulo, campo, vazio, refs, estadoDe, mostIn
     if (!st.ref) return; // ref sem cor no Tec.01
     l.refs++;
     if (st.ref === "ENTREGUE") l.refEnt++; else if (st.ref === "PEND_COR") l.refCor++; else l.refPend++;
-    l.skus += st.total; l.antigo += st.antigo; l.entregue += st.entregue; l.atrasado += st.atrasado; l.pendente += st.pendente; l.semDef += st.semDef;
+    l.skus += st.total; l.antigo += st.antigo; l.bandeira += st.bandeira; l.entregue += st.entregue; l.atrasado += st.atrasado; l.pendente += st.pendente; l.semDef += st.semDef;
   });
   const linhas = Object.values(m).filter(l => l.refs).sort((a, b) => (b.refPend + b.refCor) - (a.refPend + a.refCor) || a.g.localeCompare(b.g, "pt-BR"));
   if (!linhas.length) return null;
@@ -1409,6 +1411,7 @@ function PainelMostruario({ titulo, rotulo, campo, vazio, refs, estadoDe, mostIn
           <span className="mx-1 text-[var(--separator-opaque)]">|</span>
           <span className="font-semibold text-[var(--label-tertiary)]">SKU:</span>
           <span><b style={{ color: MOST_TOM.ANTIGO.bg }}>{tot.antigo}</b> usa most./prod. antiga</span>·
+          <span><b style={{ color: MOST_TOM.BANDEIRA.bg }}>{tot.bandeira}</b> usa bandeira de cor</span>·
           <span><b style={{ color: VERDE }}>{tot.entregue}</b> entregues</span>·
           <span><b style={{ color: VERMELHO }}>{tot.atrasado}</b> atrasados</span>·
           <span><b style={{ color: cor }}>{tot.pendente}</b> pendentes</span>
