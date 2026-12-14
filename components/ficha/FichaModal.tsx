@@ -68,7 +68,7 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
   const [clonadaDe, setClonadaDe] = useState("");
   const [showPrint, setShowPrint] = useState(false);
   const [showExportDlg, setShowExportDlg] = useState(false);
-  const [exportSections, setExportSections] = useState<{ ficha: boolean; estamparia: boolean; liberacao: boolean; graduacao: boolean }>({ ficha: true, estamparia: true, liberacao: true, graduacao: true });
+  const [exportSections, setExportSections] = useState<{ ficha: boolean; estamparia: boolean; liberacao: boolean; graduacao: boolean; cotacao: boolean }>({ ficha: true, estamparia: true, liberacao: true, graduacao: true, cotacao: false });
   // Fichas técnicas de tecido marcadas para ir no final do PDF (nome do tecido)
   // e as páginas delas já em imagem, montadas só na hora de exportar.
   const [exportTecFichas, setExportTecFichas] = useState<string[]>([]);
@@ -1081,6 +1081,13 @@ export default function FichaModal({ row, onClose, onSave, temTemporadas = false
                     </label>
                   );
                 })}
+                <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${exportSections.cotacao ? "border-[var(--system-orange)] bg-[rgba(240,122,42,0.06)]" : "border-[var(--separator-opaque)] hover:border-[var(--label-tertiary)]"}`}>
+                  <input type="checkbox" checked={exportSections.cotacao} onChange={e => setExportSections(prev => ({ ...prev, cotacao: e.target.checked }))} className="mt-0.5 w-4 h-4 accent-[var(--system-orange)]" />
+                  <div>
+                    <div className="text-[13px] font-semibold">FAZER COTAÇÃO</div>
+                    <div className="text-[11px] text-[var(--label-tertiary)]">O fornecedor da peça não aparece no PDF</div>
+                  </div>
+                </label>
               </div>
               <div className="px-6 pb-5 flex gap-2.5 justify-end">
                 <button onClick={() => setShowExportDlg(false)} disabled={preparandoPdf} className="apple-btn-secondary disabled:opacity-40">Cancelar</button>

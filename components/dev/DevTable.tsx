@@ -116,7 +116,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
   // Exportação em lote: um PDF por referência, com o nome "REF - DD-MM-AAAA".
   const [showExportLote, setShowExportLote] = useState(false);
   const [exportando, setExportando] = useState(false);
-  const [exportSections, setExportSections] = useState({ ficha: true, estamparia: true, liberacao: true, graduacao: true });
+  const [exportSections, setExportSections] = useState({ ficha: true, estamparia: true, liberacao: true, graduacao: true, cotacao: false });
   // SKUs criados agora: nascem vazios, então não passariam por nenhum filtro.
   // Ficam fixados no topo da lista até sair da tela, pra dar pra preencher.
   const [novos, setNovos] = useState<Set<number>>(new Set());
@@ -728,6 +728,13 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
                   </div>
                 </label>
               ))}
+              <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${exportSections.cotacao?"border-[var(--system-orange)] bg-[rgba(240,122,42,0.06)]":"border-[var(--separator-opaque)] hover:border-[var(--label-tertiary)]"}`}>
+                <input type="checkbox" checked={exportSections.cotacao} onChange={e=>setExportSections(prev=>({...prev,cotacao:e.target.checked}))} className="mt-0.5 w-4 h-4 accent-[var(--system-orange)]"/>
+                <div>
+                  <div className="text-[13px] font-semibold">FAZER COTAÇÃO</div>
+                  <div className="text-[11px] text-[var(--label-tertiary)]">O fornecedor da peça não aparece no PDF</div>
+                </div>
+              </label>
             </div>
             <div className="px-6 pb-5 flex gap-2.5 justify-end">
               <button onClick={()=>setShowExportLote(false)} className="apple-btn-secondary">Cancelar</button>

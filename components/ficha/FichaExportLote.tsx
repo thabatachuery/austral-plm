@@ -9,7 +9,7 @@ import { mostruarioDaFicha } from "@/lib/mostruario";
 
 type Props = {
   rows: any[];
-  sections: { ficha: boolean; estamparia: boolean; liberacao: boolean; graduacao: boolean };
+  sections: { ficha: boolean; estamparia: boolean; liberacao: boolean; graduacao: boolean; cotacao?: boolean };
   onDone: () => void;
 };
 

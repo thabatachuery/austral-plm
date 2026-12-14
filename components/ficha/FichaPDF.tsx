@@ -22,7 +22,8 @@ type Props = {
   hasEstamparia: boolean; estamparia?: any; pantones?: Record<string, any>;
   tingimento?: Record<string, string>;
   obs?: string; statusLib?: string; tecCad?: any[]; tabelaEspecial?: boolean;
-  sections?: { ficha: boolean; estamparia: boolean; liberacao: boolean; graduacao: boolean };
+  // cotacao: PDF que vai para cotação com outras confecções — sai sem o fornecedor da peça.
+  sections?: { ficha: boolean; estamparia: boolean; liberacao: boolean; graduacao: boolean; cotacao?: boolean };
   ncm?: string;
   peso?: ResultadoPeso | null;
   vcCompras?: Record<string, any>;
@@ -68,6 +69,8 @@ export default function FichaPDF(props: Props) {
 
 function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModelo, imgModoMedir, estagio, imgFrente, imgCostas, hasEstamparia, estamparia, pantones, tingimento, obs, statusLib, tecCad, sections, ncm, peso, vcCompras, provaInfo, gradTamanhos = [], gradBase = "", tabTamanhos = [], importado = false, fichasTecido = [], temporada = null, mostruario = null }: Props) {
   const sec = sections || { ficha: true, estamparia: true, liberacao: true, graduacao: true };
+  const semForn = !!sec.cotacao;
+  const subOpForn = [row.operacao, semForn ? "" : row.fornecedor].filter(Boolean).join(" · ");
   // "t" já nomeia o tecido em vários map deste arquivo — o tradutor é "tr".
   const tr = criarTradutor(importado);
   // Temporada impressa: a da ficha aberta; ref sem temporadas, a coleção.
@@ -241,7 +244,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
               </div>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr" }}>
-              {([["Tecido", row.tecido, false], ["Forn. Tecido", row.forn_tecido, false], ["Composição", row.composicao || compOf(row.tecido), false], ["Operação", row.operacao, false], ["Fornecedor", row.fornecedor, false], ["Estilista", row.estilista, false], ["Tabela de Medidas", row.tab_medidas, false], ["NCM", ncm || "", true], ["Peso Estimado", peso?.pesoG != null ? `${peso.pesoG.toLocaleString("pt-BR")} g` : "", false]] as [string, string, boolean][]).map(([lPt, v, mono], i) => { const l = tr(lPt); return (
+              {([["Tecido", row.tecido, false], ["Forn. Tecido", row.forn_tecido, false], ["Composição", row.composicao || compOf(row.tecido), false], ["Operação", row.operacao, false], ...(semForn ? [] : [["Fornecedor", row.fornecedor, false]]), ["Estilista", row.estilista, false], ["Tabela de Medidas", row.tab_medidas, false], ["NCM", ncm || "", true], ["Peso Estimado", peso?.pesoG != null ? `${peso.pesoG.toLocaleString("pt-BR")} g` : "", false]] as [string, string, boolean][]).map(([lPt, v, mono], i) => { const l = tr(lPt); return (
                 <div key={l} style={{ padding: "2px 10px", borderBottom: `0.5px solid ${line}`, borderRight: i % 2 === 0 ? `0.5px solid ${line}` : "none" }}>
                   <div style={{ fontSize: "5.5px", fontWeight: 700, color: muted, textTransform: "uppercase", letterSpacing: "0.1em" }}>{l}</div>
                   <div style={{ fontSize: "8px", fontWeight: 700, color: navy, ...(mono ? { fontFamily: "monospace" } : {}) }}>{v || "—"}</div>
@@ -563,7 +566,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
       {/* ══════════ ESTAMPARIA ══════════ */}
       {sec.estamparia && hasEstamparia && (<>
         <div className="print-page fit-page" style={pb()}>
-          <PageHead title={tipoEstTitulo} sub={`${row.operacao} · ${row.fornecedor} · ${row.estilista}`} />
+          <PageHead title={tipoEstTitulo} sub={[subOpForn, row.estilista].filter(Boolean).join(" · ")} />
 
           {/* Artes (frente, costas, lateral…) — colunas lado a lado */}
           {/* Até 3 por linha; com blocos extras, quebra em mais linhas */}
@@ -652,7 +655,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
         {/* Simulações — 2 variantes por página */}
         {(["var01","var02","var03","var04","var05","var06"] as const).slice(0, numVarsEst).reduce<string[][]>((acc, vk, i) => { if (i % 2 === 0) acc.push([vk]); else acc[acc.length - 1].push(vk); return acc; }, []).map((pair, pageIdx) => (
           <div key={pageIdx} className="print-page fit-page" style={pb()}>
-            <PageHead title={`${tr.importado ? "Mock-ups & Photos" : "Simulações e Fotos"} — ${tr("Variante")}${pair.length > 1 ? "s" : ""} ${pair.map((_, vi) => String(pageIdx * 2 + vi + 1).padStart(2, "0")).join(tr.importado ? " & " : " e ")}`} sub={`${row.operacao} · ${row.fornecedor}`} />
+            <PageHead title={`${tr.importado ? "Mock-ups & Photos" : "Simulações e Fotos"} — ${tr("Variante")}${pair.length > 1 ? "s" : ""} ${pair.map((_, vi) => String(pageIdx * 2 + vi + 1).padStart(2, "0")).join(tr.importado ? " & " : " e ")}`} sub={subOpForn} />
             <div style={{ display: "flex", gap: "14px", flex: 1, minHeight: 0 }}>
               {pair.map((vk, vi) => {
                 const sim = sims[vk] || {};
@@ -759,7 +762,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
             <Field label={tr("Descrição")} value={row.desc} />
             <Field label={tr("Operação")} value={row.operacao} />
             <Field label={tr("Estilista")} value={row.estilista} />
-            <Field label={tr("Fornecedor")} value={row.fornecedor} />
+            {!semForn && <Field label={tr("Fornecedor")} value={row.fornecedor} />}
             <Field label={tr("Drop")} value={row.drop} />
             <Field label={tr("Temporada")} value={temporadaVista} />
             <Field label={tr("Grade")} value={row.grade} />
@@ -909,7 +912,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
             <Field label={tr("Referência")} value={row.ref} />
             <Field label={tr("Descrição")} value={row.desc} />
             <Field label={tr("Estilista")} value={row.estilista} />
-            <Field label={tr("Fornecedor")} value={row.fornecedor} />
+            {!semForn && <Field label={tr("Fornecedor")} value={row.fornecedor} />}
           </div>
 
           {/* Fotos da prova mais recente — primeiro */}
@@ -1041,7 +1044,7 @@ function FichaPDFConteudo({ row, tec, avi, pil, pts, grad, pv, an, img, imgModel
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0 16px", marginBottom: "12px" }}>
             <Field label={tr("Referência")} value={row.ref} />
             <Field label={tr("Descrição")} value={row.desc} />
-            <Field label={tr("Fornecedor")} value={row.fornecedor} />
+            {!semForn && <Field label={tr("Fornecedor")} value={row.fornecedor} />}
             <Field label={tr("Estilista")} value={row.estilista} />
             <Field label={tr("Grupo")} value={row.grupo} />
             <Field label={tr("Tabela Base")} value={row.tab_medidas} />
