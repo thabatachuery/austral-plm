@@ -744,9 +744,11 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
         </div>
       )}
 
+      {/* Lote na mesma temporada que a tabela mostra (tempDe): é nela que o
+          mostruário e o LINE foram marcados. */}
       {exportando && (
         <FichaExportLote
-          rows={rows.filter((r:any)=>selected.has(r.id)).map((r:any)=>colecaoAtiva&&r.colecao!==colecaoAtiva?{...r,_temporada:colecaoAtiva}:r)}
+          rows={rows.filter((r:any)=>selected.has(r.id)).map((r:any)=>{const t=colecaoAtiva&&r.colecao!==colecaoAtiva?colecaoAtiva:tempDe(r);return t?{...r,_temporada:t}:r;})}
           sections={exportSections}
           onDone={()=>setExportando(false)}
         />
