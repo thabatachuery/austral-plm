@@ -746,7 +746,7 @@ export default function DevTable({ rows, setRows, onOpenFicha, userEmail, readOn
 
       {exportando && (
         <FichaExportLote
-          rows={rows.filter((r:any)=>selected.has(r.id))}
+          rows={rows.filter((r:any)=>selected.has(r.id)).map((r:any)=>colecaoAtiva&&r.colecao!==colecaoAtiva?{...r,_temporada:colecaoAtiva}:r)}
           sections={exportSections}
           onDone={()=>setExportando(false)}
         />

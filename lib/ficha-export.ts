@@ -11,7 +11,7 @@
 // lá, confira aqui — senão o PDF do lote diverge do PDF individual.
 
 import {
-  fetchFichaResolvida, fetchCadastros, fetchAviamentos, fetchTecidos,
+  fetchFicha, fetchFichaResolvida, fetchCadastros, fetchAviamentos, fetchTecidos,
   fetchVarianteCompras, fetchTabelasMedidas, fetchPontosByTabelaNome,
   fetchGraduacoesByTabelaNome,
 } from "@/lib/db";
@@ -66,8 +66,18 @@ export async function carregarFichaParaPDF(row: any): Promise<DadosFichaPDF> {
   // fetchFichaResolvida e não fetchFicha: clássico não tem linha com
   // colecao=null, tem uma por temporada. Sem o fallback, toda referência 11xx
   // sairia como "sem ficha".
+  // row._temporada: temporada filtrada no Desenvolvimento (a mesma que o
+  // botão Abrir passa para a modal). Com ela, sai a ficha dessa temporada; se a
+  // ref não tiver ficha nela, volta para a resolução normal.
+  const carregarFicha = async () => {
+    if (row._temporada) {
+      const daTemporada = await fetchFicha(row.ref, row._temporada);
+      if (daTemporada) return daTemporada;
+    }
+    return fetchFichaResolvida(row.ref, row._temporada || row.colecao);
+  };
   const [ficha, cadastros, aviCad, tecs, vcAll, tabs] = await Promise.all([
-    fetchFichaResolvida(row.ref, row.colecao), fetchCadastros(), fetchAviamentos(),
+    carregarFicha(), fetchCadastros(), fetchAviamentos(),
     fetchTecidos(), fetchVarianteCompras(), fetchTabelasMedidas(),
   ]);
 
