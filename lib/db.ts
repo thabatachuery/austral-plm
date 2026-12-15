@@ -615,6 +615,8 @@ export async function fetchFicha(ref: string, colecao?: string | null, colecaoPr
   if (erroFilha) throw new Error(`Erro ao ler a ficha: ${erroFilha.message}`);
   const result: any = {
     id: fid, produto_ref: data.produto_ref,
+    // Temporada da ficha encontrada: o lote usa para o cabeçalho, o LINE e o mostruário.
+    colecao: data.colecao ?? null,
     imagem_url: data.imagem_url || null,
     imagem_modelo: data.imagem_modelo || null,
     imagem_modo_medir: data.imagem_modo_medir || null,
