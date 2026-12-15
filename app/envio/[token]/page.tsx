@@ -27,9 +27,23 @@ function fmtData(iso: string) {
 
 import { ehVideo, iconeArquivo } from "@/lib/tipo-arquivo";
 
-async function buscarEnvio(token: string) {
+// O token gerado (novoTokenEnvio em lib/db.ts) tem sempre 32 caracteres de
+// 0-9a-z. Colado em e-mail/WhatsApp, o link às vezes ganha texto grudado no fim
+// ("…3k0q3ias", "…3k0q3i).") ou vira maiúsculo, e aí a busca exata não achava o
+// envio e o fornecedor via "Link indisponível" num link recém-gerado. Os 32
+// primeiros caracteres válidos continuam sendo a credencial inteira — o que vem
+// depois é só sobra da colagem.
+function normalizarToken(bruto: string): string {
+  let t = bruto;
+  try { t = decodeURIComponent(bruto); } catch { /* fica como veio */ }
+  return (t.toLowerCase().match(/^[0-9a-z]{32}/) || [""])[0];
+}
+
+async function buscarEnvio(tokenBruto: string) {
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!URL_BASE || !chave) return null;
+  const token = normalizarToken(tokenBruto.trim());
+  if (!token) return null;
   const sb = createClient(URL_BASE, chave, { auth: { persistSession: false } });
   const { data: envio } = await sb.from("envios").select("*").eq("token", token).eq("ativo", true).maybeSingle();
   if (!envio) return null;
