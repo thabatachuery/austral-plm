@@ -182,8 +182,8 @@ export default function MedidasView() {
     while (proximoRef.current[chave]) {
       const linhas = proximoRef.current[chave]!;
       proximoRef.current[chave] = null;
-      if (type === "pontos") await upsertPontos(tabelaId, linhas);
-      else await upsertGraduacoes(tabelaId, linhas);
+      const erro = type === "pontos" ? await upsertPontos(tabelaId, linhas) : await upsertGraduacoes(tabelaId, linhas);
+      if (erro) window.alert(erro);
     }
     gravandoRef.current[chave] = false;
     fimGravacaoRef.current[chave] = Date.now();

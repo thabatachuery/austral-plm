@@ -925,27 +925,47 @@ export async function deleteTabelaMedidas(id: number) {
   const { error } = await sb().from("tabelas_medidas").delete().eq("id", id);
   if (error) console.error("deleteTabelaMedidas:", error);
 }
-// Pontos e graduação são regravados por inteiro (apaga + insere). Se o insert
-// falhar depois do delete, a tabela ficava vazia e as fichas abriam sem medidas
-// (05 - CASACO MOLETOM CAPUZ perdeu os pontos assim). Agora as linhas antigas
-// voltam quando o insert falha.
-async function regravarLinhasDaTabela(table: string, tabelaId: number, rows: any[]) {
-  const { data: antigas } = await sb().from(table).select("*").eq("tabela_id", tabelaId);
-  const { error: delErr } = await sb().from(table).delete().eq("tabela_id", tabelaId);
-  if (delErr) { console.error(`${table} (delete):`, delErr); return; }
-  if (!rows.length) return;
-  const { error } = await sb().from(table).insert(rows);
-  if (!error) return;
-  console.error(`${table} (insert):`, error);
-  if (antigas?.length) await sb().from(table).insert(antigas.map(({ id, created_at, ...r }: any) => r));
+// Pontos e graduação eram regravados por inteiro (apaga + insere): se o insert
+// falhava depois do delete, a tabela ficava vazia (05 - CASACO MOLETOM CAPUZ
+// perdeu os pontos assim).
+//
+// O DELETE dessas tabelas é só de admin (RLS, migration 004). Para quem não é
+// admin o "apaga" não apagava nada e não dava erro; a reinserção então somava
+// as linhas novas às antigas (com a mesma ordem) — a tabela ficava em dobro e a
+// ficha mostrava as medidas velhas. Agora a gravação ATUALIZA as linhas que já
+// existem (UPDATE é liberado a todos), insere só as que sobram e apaga só as que
+// saíram. Se esse apagar for negado, devolve um aviso em vez de ficar calada.
+async function regravarLinhasDaTabela(table: string, tabelaId: number, rows: any[]): Promise<string | null> {
+  const { data: antigas, error: lerErr } = await sb().from(table).select("id").eq("tabela_id", tabelaId).order("ordem").order("id");
+  if (lerErr) { console.error(`${table} (select):`, lerErr); return "Não foi possível salvar a tabela de medidas."; }
+  const ids = (antigas || []).map((r: any) => r.id);
+  const comuns = Math.min(ids.length, rows.length);
+  const updates = await Promise.all(
+    rows.slice(0, comuns).map((r, i) => sb().from(table).update(r).eq("id", ids[i])),
+  );
+  const erroUpd = updates.find(u => u.error)?.error;
+  if (erroUpd) { console.error(`${table} (update):`, erroUpd); return "Não foi possível salvar a tabela de medidas."; }
+  if (rows.length > comuns) {
+    const { error } = await sb().from(table).insert(rows.slice(comuns));
+    if (error) { console.error(`${table} (insert):`, error); return "Não foi possível salvar as linhas novas da tabela de medidas."; }
+  }
+  const sobram = ids.slice(comuns);
+  if (sobram.length) {
+    const { data: apagadas, error } = await sb().from(table).delete().in("id", sobram).select("id");
+    if (error || (apagadas || []).length < sobram.length) {
+      console.error(`${table} (delete):`, error || `apagou ${(apagadas || []).length} de ${sobram.length}`);
+      return "Linhas removidas da tabela de medidas não puderam ser apagadas (só admin pode apagar). Peça a um admin para remover.";
+    }
+  }
+  return null;
 }
 export async function upsertPontos(tabelaId: number, pontos: any[]) {
   const rows = pontos.map((p, i) => ({ tabela_id: tabelaId, cod: p.cod, descricao: p.desc || p.descricao, valor_base: p.tabela || p.valor_base || "", tolerancia: p.tol || p.tolerancia || "1,0 + OU -", ordem: i }));
-  await regravarLinhasDaTabela("tabela_medida_pontos", tabelaId, rows);
+  return regravarLinhasDaTabela("tabela_medida_pontos", tabelaId, rows);
 }
 export async function upsertGraduacoes(tabelaId: number, grads: any[]) {
   const rows = grads.map((g, i) => ({ tabela_id: tabelaId, descricao: g.desc || g.descricao, valores: g.valores || {}, ampliacoes: g.ampliacoes || {}, tolerancia: g.tol || g.tolerancia || "1,0 + OU -", ordem: i }));
-  await regravarLinhasDaTabela("graduacoes", tabelaId, rows);
+  return regravarLinhasDaTabela("graduacoes", tabelaId, rows);
 }
 export async function fetchPontosByTabelaNome(nome: string) {
   const { data: tab } = await sb().from("tabelas_medidas").select("id").eq("nome", nome).maybeSingle();
